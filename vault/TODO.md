@@ -13,3 +13,5 @@ relevant to the task at hand; link this index, not the files.
 |---|---|---|
 | [loop-rule-2-no-enforcement.md](todo/loop-rule-2-no-enforcement.md) | Contract rule 2 (one subtask per iteration) is unenforced; an agent did a later subtask's edit ahead of turn and a skip hid it | engine |
 | [parallelize-phase-0.md](todo/parallelize-phase-0.md) | Phase 0 runs per-file work in series; design a parallel version that keeps one action per iteration | phase 0 |
+| [init-context-link-paths.md](todo/init-context-link-paths.md) | `init.md` does not say `## Context` link paths are relative to the plan file, so root-relative links break from `plan/plan.md`; also check `scaffold_plan.md` and `phase0.md` | init |
+| [init-link-index-not-children.md](todo/init-link-index-not-children.md) | `init` links every scanned file in `## Context`; when a progressive-disclosure index exists, `plan.md` should link the index and task files the sub-indexes or index-referenced files each task needs; only contributing sources; skip the intent question when already stated | init |
