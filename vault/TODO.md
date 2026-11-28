@@ -15,3 +15,5 @@ relevant to the task at hand; link this index, not the files.
 | [parallelize-phase-0.md](todo/parallelize-phase-0.md) | Phase 0 runs per-file work in series; design a parallel version that keeps one action per iteration | phase 0 |
 | [init-context-link-paths.md](todo/init-context-link-paths.md) | `init.md` does not say `## Context` link paths are relative to the plan file, so root-relative links break from `plan/plan.md`; also check `scaffold_plan.md` and `phase0.md` | init |
 | [init-link-index-not-children.md](todo/init-link-index-not-children.md) | `init` links every scanned file in `## Context`; when a progressive-disclosure index exists, `plan.md` should link the index and task files the sub-indexes or index-referenced files each task needs; only contributing sources; skip the intent question when already stated | init |
+| [migration-go/README.md](migration-go/README.md) | Port the engine to Go, then send a cut prompt and let the engine mark subtasks | engine |
+| [post-go-migration.md](todo/post-go-migration.md) | Rotation, v1.1/v2 leftovers, script ports and parallel agents, out of the Go migration | engine |
