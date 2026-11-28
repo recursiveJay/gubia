@@ -11,7 +11,7 @@
 
 load isolation
 
-GUBIA_BIN="${BATS_TEST_DIRNAME}/../gubia"
+GUBIA_BIN="${GUBIA_BIN:-${BATS_TEST_DIRNAME}/../gubia}"
 
 setup() {
   clear_engine_env
