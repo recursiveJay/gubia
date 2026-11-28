@@ -15,9 +15,12 @@
 # created while the first is still alive, cutting off its next turn
 # without invoking the agent again.
 
+load isolation
+
 GUBIA_BIN="${BATS_TEST_DIRNAME}/../gubia"
 
 setup() {
+  clear_engine_env
   repo="$(mktemp -d)"
   cd "$repo"
   bin="$repo/bin"

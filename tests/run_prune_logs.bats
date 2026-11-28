@@ -6,9 +6,12 @@
 # unrelated files untouched. Ordering is by the mtime of each set's
 # `.prompt` anchor, not the numeric prefix (cross-run collision).
 
+load isolation
+
 GUBIA_BIN="${BATS_TEST_DIRNAME}/../gubia"
 
 setup() {
+  clear_engine_env
   repo="$(mktemp -d)"
   # shellcheck source=/dev/null
   source "$GUBIA_BIN"

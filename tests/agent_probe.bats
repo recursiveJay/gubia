@@ -10,9 +10,12 @@
 # it and the dump comes out right is pinned down by `run_export_env.bats`
 # and `run_prompt.bats` end to end.
 
+load isolation
+
 AGENTS_SH="${BATS_TEST_DIRNAME}/../config/agents.sh"
 
 setup() {
+  clear_engine_env
   # shellcheck source=/dev/null
   source "$AGENTS_SH"
 }

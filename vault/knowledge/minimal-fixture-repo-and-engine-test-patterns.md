@@ -94,7 +94,7 @@ exit-code queue** inline in `setup()` (`:23-71`). The pattern:
    (`seq_state.txt`), so the same CLI deterministically fails or succeeds per
    turn without interpreting the prompt (`:28-37`).
 2. Each invocation appends the `$model_index` it was invoked with to a
-   `marker.txt` witness (`:35`, `markers()` helper at `:25-27`). This is what
+   `marker.txt` witness (`:35`, `markers()` helper at `:78-80`). This is what
    asserts the *rotation wrap* from outside the process: e.g. `0\n1\n2\n`
    proves the 3-model list was walked once and wrapped back to the marked
    index.

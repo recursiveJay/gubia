@@ -4,9 +4,12 @@
 # {prompt_file} transport (GUBIA_PROMPT_MODE) and stdout output
 # (GUBIA_OUTPUT_MODE).
 
+load isolation
+
 AGENTS_SH="${BATS_TEST_DIRNAME}/../config/agents.sh"
 
 setup() {
+  clear_engine_env
   # shellcheck source=/dev/null
   source "$AGENTS_SH"
 }

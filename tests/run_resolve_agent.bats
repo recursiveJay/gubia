@@ -5,9 +5,12 @@
 # can any of its CLIs be invoked: only the table
 # GUBIA_FALLBACK_<level> -> GUBIA_MODELS -> agent_<name> is exercised.
 
+load isolation
+
 GUBIA_BIN="${BATS_TEST_DIRNAME}/../gubia"
 
 setup() {
+  clear_engine_env
   repo="$(mktemp -d)"
   bin="$repo/bin"
   mkdir -p "$bin"

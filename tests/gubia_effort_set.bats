@@ -19,9 +19,12 @@
 # (not a hand-rolled `flock`): what is observed is the scenario the
 # spec describes, with the engine blocked waiting for its agent.
 
+load isolation
+
 GUBIA_BIN="${BATS_TEST_DIRNAME}/../gubia"
 
 setup() {
+  clear_engine_env
   repo="$(mktemp -d)"
   cd "$repo"
   bin="$repo/bin"

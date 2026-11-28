@@ -20,10 +20,13 @@
 # `output/echo.txt`, `done.flag`) and `stop.md` itself are born in the
 # copy, and the committed fixture stays intact.
 
+load isolation
+
 GUBIA_BIN="${BATS_TEST_DIRNAME}/../gubia"
 FIXTURE_DIR="${BATS_TEST_DIRNAME}/fixtures/repo-minimal"
 
 setup() {
+  clear_engine_env
   repo="$(mktemp -d)"
   cp -a "$FIXTURE_DIR/." "$repo/"
   cd "$repo"

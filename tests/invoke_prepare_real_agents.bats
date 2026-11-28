@@ -4,9 +4,12 @@
 # evidence replaces them with stubs to check the engine's wiring without
 # running any CLI or depending on credentials.
 
+load isolation
+
 GUBIA_BIN="${BATS_TEST_DIRNAME}/../gubia"
 
 setup() {
+  clear_engine_env
   repo="$(mktemp -d)"
   bin="$repo/bin"
   mkdir -p "$bin" "$repo/plan"

@@ -5,9 +5,12 @@
 # (`state_read`, without `source`-ing the file) and check that the
 # written value persists both on disk and in the exported variable.
 
+load isolation
+
 GUBIA_BIN="${BATS_TEST_DIRNAME}/../gubia"
 
 setup() {
+  clear_engine_env
   repo="$(mktemp -d)"
   cd "$repo"
   # shellcheck source=/dev/null

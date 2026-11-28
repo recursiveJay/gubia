@@ -18,9 +18,12 @@
 # environment is the one `run_reload_state` just re-read for that
 # iteration, the same one the circular rotation moves.
 
+load isolation
+
 GUBIA_BIN="${BATS_TEST_DIRNAME}/../gubia"
 
 setup() {
+  clear_engine_env
   repo="$(mktemp -d)"
   cd "$repo"
   bin="$repo/bin"

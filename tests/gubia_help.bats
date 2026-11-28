@@ -8,9 +8,12 @@
 # `.gubia/`. The nonexistent-plan guard aborts with exit 2 before the
 # lock, without invoking the agent.
 
+load isolation
+
 GUBIA_BIN="${BATS_TEST_DIRNAME}/../gubia"
 
 setup() {
+  clear_engine_env
   repo="$(mktemp -d)"
   cd "$repo"
 }

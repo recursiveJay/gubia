@@ -11,9 +11,12 @@
 # `thinking`, `model_index`) together in a single file, as the active
 # subtask asks.
 
+load isolation
+
 GUBIA_BIN="${BATS_TEST_DIRNAME}/../gubia"
 
 setup() {
+  clear_engine_env
   repo="$(mktemp -d)"
   cd "$repo"
   # shellcheck source=/dev/null

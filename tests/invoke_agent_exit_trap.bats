@@ -36,9 +36,12 @@
 #    would close the group again and this test would die with the exit
 #    of the first pass.
 
+load isolation
+
 GUBIA_BIN="${BATS_TEST_DIRNAME}/../gubia"
 
 setup() {
+  clear_engine_env
   repo="$(mktemp -d)"
   cd "$repo"
   export GUBIA_EXIT_TRAP_MARKER="$repo/exit-trap.marker"

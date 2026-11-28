@@ -9,9 +9,12 @@
 # without going through `main` — the `run` dispatch arrives with its own
 # subtask.
 
+load isolation
+
 GUBIA_BIN="${BATS_TEST_DIRNAME}/../gubia"
 
 setup() {
+  clear_engine_env
   repo="$(mktemp -d)"
   cd "$repo"
   # shellcheck source=/dev/null

@@ -20,9 +20,12 @@
 #   environment, see run_export_env.bats) and is identical for every
 #   plan.
 
+load isolation
+
 GUBIA_BIN="${BATS_TEST_DIRNAME}/../gubia"
 
 setup() {
+  clear_engine_env
   repo="$(mktemp -d)"
   cd "$repo"
   # shellcheck source=/dev/null

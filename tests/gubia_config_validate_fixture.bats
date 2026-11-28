@@ -19,10 +19,13 @@
 # active level), with a temporary `HOME` where the gubia/judge skills are
 # installed — without touching the machine's real skills.
 
+load isolation
+
 GUBIA_BIN="${BATS_TEST_DIRNAME}/../gubia"
 FIXTURE_DIR="${BATS_TEST_DIRNAME}/fixtures/repo-minimal"
 
 setup() {
+  clear_engine_env
   repo="$(mktemp -d)"
   cp -a "$FIXTURE_DIR/." "$repo/"
   cd "$repo"

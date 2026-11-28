@@ -15,9 +15,12 @@
 # sentinel, leaves the state consistent with the new level's list
 # regardless of its length.
 
+load isolation
+
 GUBIA_BIN="${BATS_TEST_DIRNAME}/../gubia"
 
 setup() {
+  clear_engine_env
   repo="$(mktemp -d)"
   cd "$repo"
   # shellcheck source=/dev/null

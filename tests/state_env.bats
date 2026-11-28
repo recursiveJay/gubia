@@ -7,7 +7,13 @@
 # with no prior `.gubia/state.env`; the default relative path resolves
 # against the launch pwd, so `cd`-ing to the temporary repo is enough.
 
+load isolation
+
 GUBIA_BIN="${BATS_TEST_DIRNAME}/../gubia"
+
+setup() {
+  clear_engine_env
+}
 
 @test "state.env is created with the 6 keys and their default values when it does not exist" {
   repo="$(mktemp -d)"

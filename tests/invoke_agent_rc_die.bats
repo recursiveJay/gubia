@@ -18,10 +18,13 @@
 # aborts first with its own rc 1, so these two cases are only observable
 # in the direct launch with `setsid` (without `systemd-run` in the PATH).
 
+load isolation
+
 GUBIA_BIN="${BATS_TEST_DIRNAME}/../gubia"
 AGENTS_SH="${BATS_TEST_DIRNAME}/../config/agents.sh"
 
 setup() {
+  clear_engine_env
   repo="$(mktemp -d)"
   cd "$repo"
   bin="$repo/bin"

@@ -19,9 +19,12 @@
 # here it is observed through the whole engine, with `model_index`
 # resolved in between).
 
+load isolation
+
 GUBIA_BIN="${BATS_TEST_DIRNAME}/../gubia"
 
 setup() {
+  clear_engine_env
   repo="$(mktemp -d)"
   cd "$repo"
   bin="$repo/bin"

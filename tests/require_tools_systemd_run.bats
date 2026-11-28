@@ -22,9 +22,12 @@
 # falsify the detection. Each @test of a bats file runs in the same
 # process, so the teardown restores the `PATH` for the next test's setup.
 
+load isolation
+
 GUBIA_BIN="${BATS_TEST_DIRNAME}/../gubia"
 
 setup() {
+  clear_engine_env
   repo="$(mktemp -d)"
   cd "$repo"
   bin="$repo/bin"

@@ -31,9 +31,12 @@
 #    second entry would close the group again and re-raise the signal,
 #    and this test would die with the SIGINT itself.
 
+load isolation
+
 GUBIA_BIN="${BATS_TEST_DIRNAME}/../gubia"
 
 setup() {
+  clear_engine_env
   repo="$(mktemp -d)"
   cd "$repo"
   bin="$repo/bin"

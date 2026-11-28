@@ -14,9 +14,12 @@
 # relative paths `skills/gubia/` and `skills/judge/` resolve against the
 # repo, not the temporary `$HOME`.
 
+load isolation
+
 REPO_ROOT="$(cd "${BATS_TEST_DIRNAME}/.." && pwd)"
 
 setup() {
+  clear_engine_env
   home="$(mktemp -d)"
   fakebin="$(mktemp -d)"
   cat >"$fakebin/claude" <<'EOF'

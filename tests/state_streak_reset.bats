@@ -16,9 +16,12 @@
 # agent wrote the level from another process via `gubia effort set`;
 # the engine only sees it on re-read).
 
+load isolation
+
 GUBIA_BIN="${BATS_TEST_DIRNAME}/../gubia"
 
 setup() {
+  clear_engine_env
   repo="$(mktemp -d)"
   cd "$repo"
   # shellcheck source=/dev/null

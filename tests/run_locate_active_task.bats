@@ -8,9 +8,12 @@
 # The `run_` module is sourced from the script (`BASH_SOURCE` guard):
 # `run_locate_active_task` is called directly, without going through `main`.
 
+load isolation
+
 GUBIA_BIN="${BATS_TEST_DIRNAME}/../gubia"
 
 setup() {
+  clear_engine_env
   repo="$(mktemp -d)"
   cd "$repo"
   # shellcheck source=/dev/null

@@ -11,9 +11,12 @@
 # task 03 does not exist yet, and the design receives it by argument
 # so that `state_` does not source global config).
 
+load isolation
+
 GUBIA_BIN="${BATS_TEST_DIRNAME}/../gubia"
 
 setup() {
+  clear_engine_env
   repo="$(mktemp -d)"
   cd "$repo"
   # shellcheck source=/dev/null

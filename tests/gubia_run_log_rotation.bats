@@ -10,10 +10,13 @@
 # exit codes, no network), and `.gubia/state.env` is pre-written with a
 # small `loop_max_logs` so the pruner has something to delete.
 
+load isolation
+
 GUBIA_BIN="${BATS_TEST_DIRNAME}/../gubia"
 FIXTURE_DIR="${BATS_TEST_DIRNAME}/fixtures/repo-minimal"
 
 setup() {
+  clear_engine_env
   repo="$(mktemp -d)"
   cp -a "$FIXTURE_DIR/." "$repo/"
   cd "$repo"

@@ -20,10 +20,13 @@
 # demonstrate that `MemoryMax=` is taken from the configuration, not
 # from a constant.
 
+load isolation
+
 GUBIA_BIN="${BATS_TEST_DIRNAME}/../gubia"
 AGENTS_SH="${BATS_TEST_DIRNAME}/../config/agents.sh"
 
 setup() {
+  clear_engine_env
   repo="$(mktemp -d)"
   cd "$repo"
   bin="$repo/bin"

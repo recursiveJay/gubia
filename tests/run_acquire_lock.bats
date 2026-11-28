@@ -11,9 +11,12 @@
 # acquires the lock and runs, the other exits with exit 1 without
 # touching the agent — not an inference about the file name.
 
+load isolation
+
 GUBIA_BIN="${BATS_TEST_DIRNAME}/../gubia"
 
 setup() {
+  clear_engine_env
   repo="$(mktemp -d)"
   cd "$repo"
   # shellcheck source=/dev/null

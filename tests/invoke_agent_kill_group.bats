@@ -18,10 +18,13 @@
 # `invoke_kill_group` up to the final `KILL`, not just the first `TERM`
 # that a well-behaved process would already have handled.
 
+load isolation
+
 GUBIA_BIN="${BATS_TEST_DIRNAME}/../gubia"
 AGENTS_SH="${BATS_TEST_DIRNAME}/../config/agents.sh"
 
 setup() {
+  clear_engine_env
   repo="$(mktemp -d)"
   cd "$repo"
   bin="$repo/bin"

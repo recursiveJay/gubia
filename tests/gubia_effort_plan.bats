@@ -9,10 +9,13 @@
 # inserted bullets, byte-identical idempotency, and the exit-3 abort.
 # Internal wording is never pinned beyond what the spec fixes.
 
+load isolation
+
 PLAN_SH="${BATS_TEST_DIRNAME}/../skills/gubia/scripts/effort-plan.sh"
 EXPAND_SH="${BATS_TEST_DIRNAME}/../skills/gubia/scripts/effort-expand-00.sh"
 
 setup() {
+  clear_engine_env
   repo="$(mktemp -d)"
 }
 

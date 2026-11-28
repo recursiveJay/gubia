@@ -19,10 +19,8 @@ binary lives in the trimmed set.
 Observable symptom: negative assertions that fail only on the developer's
 host and pass in CI or other hosts without those binaries.
 
-Evidence: text:
-"with PATH="$fakebin:$PATH" the real binaries on this machine (claude,
-devin, omp in ~/.local/bin) leaked through and broke the negative
-assertions. Fix: PATH="$fakebin:/usr/bin:/bin"", committed in `990a39d`.
+Evidence: the trimmed `PATH="$fakebin:/usr/bin:/bin"` in
+`tests/sync_skills_detects_present_harnesses.bats`.
 
 ## Installer test against the real `$HOME` pollutes the machine
 
@@ -33,8 +31,7 @@ entirely restoring: re-installing gubia/judge from `skills/` and deleting
 the devin and omp directories that had been created.
 
 Observable symptom: logs with the text "Restored — ~/.claude/skills/gubia
-and judge are back (re-synced from repo...". Evidence:
-`git log --oneline -- tests/` up to `648f087`.
+and judge are back (re-synced from repo...".
 
 ## Ambient GUBIA_AGENTS_SH defeats `rm config/agents.sh` + `HOME=`
 

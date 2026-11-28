@@ -17,9 +17,12 @@
 # script sourced, which is the function that sets it. What is exercised
 # for real, with the whole engine, is the counting with small ceilings.
 
+load isolation
+
 GUBIA_BIN="${BATS_TEST_DIRNAME}/../gubia"
 
 setup() {
+  clear_engine_env
   repo="$(mktemp -d)"
   cd "$repo"
   bin="$repo/bin"

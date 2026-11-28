@@ -15,9 +15,12 @@
 # subtask asks for a literal `</dev/null`, and so the fake CLI can declare
 # in its output which fd 0 it really received.
 
+load isolation
+
 GUBIA_BIN="${BATS_TEST_DIRNAME}/../gubia"
 
 setup() {
+  clear_engine_env
   repo="$(mktemp -d)"
   cd "$repo"
   # Fake CLI on the PATH: reports its fd 0, its process group and its
