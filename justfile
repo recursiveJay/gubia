@@ -8,8 +8,10 @@
 #
 # `just test` invokes it directly over tests/*.bats.
 
-# Runs the test suite with bats-core.
+# Runs the Go tests of the module and then the bats suite. `-count=1` skips the
+# Go test cache, which does not see the files that a subprocess of a test reads.
 test:
+    go test -count=1 ./...
     tests/vendor/bats-core/bin/bats tests/*.bats
 
 # Runs shellcheck over the repo's bash scripts (none vendored).
