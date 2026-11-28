@@ -24,6 +24,17 @@ no real work change.
 
 Evidence: commit `0aefa89`.
 
+## An iteration reports a mark that the file does not have
+
+An iteration's output can say that it marked a subtask `[x]` while the line,
+with its evidence already written, still reads `- [ ]`. The cause is unknown.
+
+Symptom: the next iteration lands on a subtask whose line carries evidence.
+
+Rule: do not mark it on the strength of the written evidence or of the earlier
+output. Run the evidence again; if it holds, mark the line and apply the
+work-already-done exception.
+
 ## `plan.md` marked `[x]` while the derived file still holds `[ ]`
 
 Task 10 of a previous plan ended up marked as done in `plan/plan.md`

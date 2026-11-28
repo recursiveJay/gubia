@@ -126,7 +126,9 @@ The tests of `config/agents.sh` (`tests/agent_codex.bats`,
 uniform, reusable pattern for testing bash functions that expose their
 result via contract variables (see the section above):
 
-1. `setup()` does `source config/agents.sh` (the real CLI is never mocked).
+1. `setup()` calls `clear_engine_env` first
+   (`tests-need-a-hermetic-environment.md`) and then does
+   `source config/agents.sh` (the real CLI is never mocked).
 2. The test invokes the function directly in the test's own shell (never in
    a subshell, because of the output contract via global variables).
 3. The assertions walk `GUBIA_ARGV` with `for i in "${!GUBIA_ARGV[@]}"`
@@ -138,7 +140,7 @@ consumed from the rest of the engine must follow.
 
 ## Editing the catalog stales hardcoded test sentinels (pitfall)
 
-`tests/agent_probe.bats:63` pins a specific fallback entry as a sentinel: the
+`tests/agent_probe.bats:66` pins a specific fallback entry as a sentinel: the
 test "sourcing the catalog without scripts/ next to config/ does not abort"
 asserts the `declare -p GUBIA_FALLBACK_MEDIUM` dump contains a literal model
 name (originally `*"codex-medium"*`). When an uncommitted edit to
@@ -148,7 +150,7 @@ in `tests/agent_probe.bats` — an out-of-scope failure unrelated to whatever
 task was running.
 
 Symptom: the `[judge regression]` gate fails with `not ok 8` at
-`tests/agent_probe.bats:63`, and the failure **recurs across successive
+`tests/agent_probe.bats:66`, and the failure **recurs across successive
 tasks** (observed spanning tasks 05 and 06): the catalog edit stays
 uncommitted as user WIP, so every later task's full-suite checkpoint re-hits
 the same stale assertion. It is a catalog-edit side effect, not a catalog
@@ -156,7 +158,7 @@ error and not the current task's breakage.
 
 Resolution: point the sentinel at an entry that survives the edit
 (`codex-medium` → `omp-medium`, which remains in `GUBIA_FALLBACK_MEDIUM`),
-then re-run `env -u GUBIA_AGENTS_SH just test` to `141 ok / 0 not ok`. The
+then re-run `just test` until no line is `not ok`. The
 catalog edit itself stays uncommitted as a separate concern — it is never
 swept into the task's logical commit.
 
@@ -216,7 +218,7 @@ enumerate the field's valid values and assert the chosen sentinel is not
 among them; a sentinel that collides with a valid value silently turns the
 negative test into a no-op (or a positive test).
 
-Evidence: `tests/gubia_config_validate.bats:211` (injection
-`effort_level=bogus`) and `:215` (assertion `invalid value for effort_level:
-bogus (expected: low|medium|high)`); `tests/gubia_effort_set.bats:113` (loop
+Evidence: `tests/gubia_config_validate.bats:214` (injection
+`effort_level=bogus`) and `:218` (assertion `invalid value for effort_level:
+bogus (expected: low|medium|high)`); `tests/gubia_effort_set.bats:116` (loop
 over `bogus`).

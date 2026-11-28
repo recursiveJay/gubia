@@ -14,26 +14,39 @@ CLI `fake-cli.sh` + its own `config/agents.sh`. Consolidated pattern:
 
 1. Copy the fixture to a tempdir with `cp -a` before running, and record
    that `stop.md` does not pre-exist in the copy
-   (`tests/gubia_run_fixture_drain.bats:19-21` and `:82-84`).
+   (`tests/gubia_run_fixture_drain.bats:31` and `:85-87`).
 2. Count loop turns with the fake CLI's external "tick" witness
    (`marker.log` with one line per turn; default `.fixture-log/` outside
    `.gubia/`, overridable with `GUBIA_FIXTURE_LOG`: `fake-cli.sh:23-25` and
-   `:83-85`), never with the engine's internal counters.
+   `:82-84`), never with the engine's internal counters.
 3. With 3 subtasks drained the loop produces 4 ticks and the 5th no longer
    invokes the agent: the CLI's success signal does not stop the iteration,
    the turn that WOULD create the stop file creates it and it is checked
-   when opening the next one (`gubia_run_fixture_drain.bats:109-116`).
+   when opening the next one (`gubia_run_fixture_drain.bats:112-119`).
 4. Discriminate the TWO possible exit 0s of `gubia run` — stop file created
    vs `max_iterations reached` — with a grep of "stop file present" and a
    negated grep of "max_iterations reached", with an external `timeout 60`
-   as a belt (`gubia_run_fixture_drain.bats:88-94`).
+   as a belt (`gubia_run_fixture_drain.bats:89-97`).
 5. The judge can run the fake CLI from the real repo root without
    `GUBIA_ROOT`/`GUBIA_FIXTURE_LOG` and leave untracked artifacts
    (`.fixture-log/`); they are gitignored for the next checkpoints
    (`iteration-000374-20260829-222433.log:26-27`).
 
 Never run tests against the repo's own `plan/plan.md`, which is being
-drained by the loop in progress (`tests/fixtures/repo-minimal/README.md:7-11`).
+drained by the loop in progress (`tests/fixtures/repo-minimal/README.md:9-12`).
+
+## Targeting another engine binary
+
+Every bats file that defines `GUBIA_BIN` keeps a value from the environment:
+`GUBIA_BIN="${GUBIA_BIN:-${BATS_TEST_DIRNAME}/../gubia}"`.
+`tests/isolation_coverage.bats` fails on an assignment that discards it;
+passing it on (`GUBIA_BIN="$GUBIA_BIN"`) is accepted. To prove that the
+override takes effect, run a file with `GUBIA_BIN=/bin/false` and expect a
+failure.
+
+A check of this kind, which scans `tests/*.bats` for a forbidden form, scans
+its own file too: build the forbidden strings of its negative cases from a
+variable, so the name is held apart from `=`.
 
 ### Fake CLI design: it does not interpret the prompt, it maps by file
 
@@ -75,44 +88,47 @@ explicitly ignores `SIGTERM` and stays in the same process group. Only then
 does the test force the initial `kill -TERM -<PGID>` to be insufficient and
 require the escalation `kill -KILL -<PGID>` to avoid leaving orphans.
 
-Pattern used in the bats-core process-group shutdown test: the fake CLI
-does `trap '' TERM` in the grandchild process and then sleeps; the test
-checks that, after `invoke_agent`, no process of the original PGID is still
-alive. This pattern is reusable for any future test that verifies
-process-group management in `gubia`.
+Pattern used in `tests/invoke_agent_kill_group.bats`: the fake CLI does
+`trap '' TERM` in the grandchild process and then sleeps; the test checks
+that, after `invoke_agent`, the PID the grandchild announced is dead.
+
+Pitfall, still present in that test: inside `( … ) &`, `$$` is the PID of the
+parent shell, not of the subshell. The test announces `$$` (`:38`), so it
+checks the parent CLI, which has already exited, and passes even if the
+grandchild survives. Announce `$BASHPID` when reusing the pattern.
 
 ## Forcing fallback exhaustion with a scripted exit-code queue
 
 To e2e-test the streak sentinel — circular `model_index` rotation and its
 `fallback-exhausted` abort (exit 3) — `tests/gubia_rotation_fallback_exhausted.bats`
 does not use the versioned `repo-minimal` fixture: it builds a **scripted
-exit-code queue** inline in `setup()` (`:23-71`). The pattern:
+exit-code queue** inline in `setup()` (`:25-74`). The pattern:
 
 1. A `rotate-cli` in the test's `PATH` consumes, invocation by invocation, a
    file of exit codes scripted in advance (`exit_queue.txt`). It reads the
    Nth line on the Nth invocation using an external sequence counter
    (`seq_state.txt`), so the same CLI deterministically fails or succeeds per
-   turn without interpreting the prompt (`:28-37`).
+   turn without interpreting the prompt (`:31-40`).
 2. Each invocation appends the `$model_index` it was invoked with to a
-   `marker.txt` witness (`:35`, `markers()` helper at `:78-80`). This is what
+   `marker.txt` witness (`:38`, `markers()` helper at `:81-83`). This is what
    asserts the *rotation wrap* from outside the process: e.g. `0\n1\n2\n`
    proves the 3-model list was walked once and wrapped back to the marked
    index.
-3. The test catalog's `agent_probe` reads `$model_index` directly (a bash
+3. The test catalog's `agent_claude` reads `$model_index` directly (a bash
    function sourced in the same process as `gubia run`, not a separate
-   binary) and forwards it into the fake CLI's environment (`:41-59`), so the
+   binary) and forwards it into the fake CLI's environment (`:46-63`), so the
    marker records exactly the value `run_reload_state` re-read for that
    iteration.
 4. The fallback list is 3 models under one level; **only the length counts**,
-   the entry content is irrelevant (`:43-49`).
+   the entry content is irrelevant (`:47-52`).
 5. To force exhaustion: an `exit_queue.txt` of all `1`s (`1\n1\n1\n1\n1\n`)
    fails every model with no success in between, so the sentinel aborts at
-   exit 3 after exactly 3 real invocations (`:95-108`). A mixed queue
+   exit 3 after exactly 3 real invocations (`:98-114`). A mixed queue
    (`1\n1\n0\n1\n1\n0\n`) instead exercises the reset-and-wrap path and a
-   clean exit 0 (`:82-93`).
+   clean exit 0 (`:85-96`).
 6. Assert `stop.md` is **born from this run**: guard `[ ! -e "$repo/plan/stop.md" ]`
    before `gubia run`, then assert its presence and exact content after, and
-   keep `[ "$status" -eq 3 ]` unchanged (`:97-102`).
+   keep `[ "$status" -eq 3 ]` unchanged (`:100-105`).
 
 This complements the plan-draining `repo-minimal` fixture: that one drains a
 real 3-subtask plan and counts turns; this one scripts exit codes to reach a

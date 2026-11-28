@@ -28,6 +28,13 @@ and recurred at plan-writing time in the fase-2 fix-a task (commit
 `208482e`): the task file's Constraints and `[judge]` acceptance criterion
 named `just lint` as the lint gate for a change that only touched `gubia`.
 
+## No lint gate checks `tests/*.bats` or `tests/*.bash`
+
+Both gates leave out the bats files and the helpers they `load`
+(`tests/isolation.bash`): neither ends in `.sh`. A green
+`scripts/lint-gubia.sh` says nothing about them. After editing a `.bash`
+helper, run `shellcheck -x <file>` on it by path.
+
 ## Bare `bats` is not on PATH
 
 Scaffolded task files and acceptance criteria name `bats tests/` as the
