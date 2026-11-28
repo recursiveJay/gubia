@@ -1,3 +1,26 @@
+// Cases of tests/state_*.bats and tests/run_reload_state.bats that exercise
+// the `run` loop's in-memory state (the streak sentinel, the model_index
+// range guard against an active list, and `effort set`'s combined reset of
+// both) rather than this package's file read/validate/write. They belong to
+// task 06/07/08 (run loop and CLI), not here:
+//   - tests/state_model_index.bats: all of `state_guard_model_index`'s
+//     non-abortive cases ("out of range ... returns to 0", "within range is
+//     preserved", "the out-of-range warning goes to stderr", "empty list
+//     (length 0) also resets"); its two abortive validation cases
+//     ("non-integer model_index", "negative model_index") ARE covered here,
+//     by TestValidateRanges.
+//   - tests/state_validate.bats: "out-of-range model_index guard of the
+//     active list does not abort: resets to 0" (same `state_guard_model_index`
+//     as above); its other three cases ARE covered here, by
+//     TestValidateAcceptsDefaults/TestValidateRanges.
+//   - tests/state_streak_reset.bats: all 6 cases (the streak sentinel is
+//     `run` process memory, not a state.env key).
+//   - tests/state_effort_switch_reset.bats: all 3 cases (`cmd_effort_set` is
+//     a CLI command; they combine it with the streak sentinel and
+//     `state_guard_model_index`).
+//   - tests/run_reload_state.bats: all 4 cases (`run_reload_state` is the
+//     run loop's per-iteration re-read, combining Read/Validate with the
+//     streak sentinel and, in the last case, agent invocation).
 package state
 
 import (
@@ -138,6 +161,24 @@ func TestReadAllowlist(t *testing.T) {
 			content: "effort_level=medium\n",
 			want:    State{EffortLevel: "medium"},
 		},
+		{
+			// tests/state_read_no_exec.bats: bash's state_read uses
+			// `printf -v` instead of `source`, so a `$(...)` value never
+			// runs. Read never execs a shell at all, so this is
+			// trivially true, but the case is kept to document the
+			// bash behaviour it mirrors: the value must stay literal.
+			name: "a command substitution value stays literal",
+			content: "effort_level=medium\n" +
+				"fallback_list=$(rm -rf ~)\n" +
+				"model_index=0\n" +
+				"thinking=true\n" +
+				"memory_max=8G\n" +
+				"loop_max_logs=20\n",
+			want: State{
+				EffortLevel: "medium", FallbackList: "$(rm -rf ~)", ModelIndex: "0",
+				Thinking: "true", MemoryMax: "8G", LoopMaxLogs: "20",
+			},
+		},
 	}
 
 	for _, tc := range cases {
@@ -169,6 +210,24 @@ func TestValidateAcceptsDefaults(t *testing.T) {
 	testenv.Clear(t)
 	if err := Validate("state.env", validDefaults()); err != nil {
 		t.Fatalf("Validate: %v", err)
+	}
+}
+
+// TestValidateAcceptsEveryValidEffortLevelAndThinking covers
+// tests/state_validate.bats's "valid effort_level (low|medium|high) does not
+// abort" and "valid thinking (true|false) does not abort": every accepted
+// value of the two enums, not just the defaults' medium/true.
+func TestValidateAcceptsEveryValidEffortLevelAndThinking(t *testing.T) {
+	testenv.Clear(t)
+	for _, level := range []string{"low", "medium", "high"} {
+		for _, thinking := range []string{"true", "false"} {
+			s := validDefaults()
+			s.EffortLevel = level
+			s.Thinking = thinking
+			if err := Validate("state.env", s); err != nil {
+				t.Errorf("Validate(effort_level=%s, thinking=%s): %v", level, thinking, err)
+			}
+		}
 	}
 }
 
@@ -378,6 +437,37 @@ func TestWriteErrorsOnMissingKey(t *testing.T) {
 	}
 	if string(got) != content {
 		t.Errorf("content changed after a failed Write: got %q, want unchanged %q", got, content)
+	}
+}
+
+// TestWriteThenReadRoundTrip covers tests/state_roundtrip.bats: a value
+// written with Write is picked up both on disk and by a fresh Read of the
+// file, matching state_set persisting before state_read re-reads from
+// scratch (no `source`, no process-local caching).
+func TestWriteThenReadRoundTrip(t *testing.T) {
+	testenv.Clear(t)
+	dir := t.TempDir()
+	path := filepath.Join(dir, "state.env")
+	if err := os.WriteFile(path, []byte(Defaults()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := Write(path, "loop_max_logs", "42"); err != nil {
+		t.Fatalf("Write: %v", err)
+	}
+	if err := Write(path, "memory_max", "4G"); err != nil {
+		t.Fatalf("Write: %v", err)
+	}
+
+	got, err := Read(path)
+	if err != nil {
+		t.Fatalf("Read: %v", err)
+	}
+	if got.LoopMaxLogs != "42" {
+		t.Errorf("LoopMaxLogs = %q, want %q", got.LoopMaxLogs, "42")
+	}
+	if got.MemoryMax != "4G" {
+		t.Errorf("MemoryMax = %q, want %q", got.MemoryMax, "4G")
 	}
 }
 
