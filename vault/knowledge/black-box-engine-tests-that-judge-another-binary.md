@@ -1,6 +1,6 @@
 ---
 name: black-box-engine-tests-that-judge-another-binary
-description: "How to write and prove a bats test that only runs $GUBIA_BIN, so that it can judge a second engine, and which parts of the suite cannot do that; consult before adding an engine test or before trusting the suite against another binary."
+description: "How to write and prove a bats test that only runs $GUBIA_BIN, so that it can judge a second engine, and which parts of the suite cannot do that; also the general rule of pairing any verification gate with a negative-proof test. Consult before adding an engine test, trusting the suite against another binary, or adding a new lint/CI gate."
 type: methodology
 ---
 
@@ -47,6 +47,30 @@ Pitfall in step 3: a mutant can behave like the original and prove nothing. A
 copy that exported the state keys on the first read only passed, because a bash
 variable that is already exported stays exported. Read a surviving mutant
 before you strengthen the test.
+
+## The same proof applies to any gate, not only black-box tests
+
+"Proving that it discriminates" is one instance of a more general rule: a
+verification gate that only ever ran on passing input has never been shown to
+fail. Pair every new gate with a negative-proof test: run it clean (must
+pass), then inject the smallest deliberate defect it is supposed to catch and
+assert it now fails, naming the defect in its output.
+
+- `tests/go_gates.bats` copies the worktree to a temp directory (excluding
+  `tests/vendor` and `tests/*.bats`, with a stubbed `bats` binary, to avoid
+  the copy recursively running the real suite), then for each Go gate: runs
+  it clean, injects one defect (a failing Go test, an unformatted file, a
+  `go vet` finding), and asserts the gate now fails and names the offending
+  file/test.
+- `internal/plan/bashparity_test.go`'s `TestPromptMatchesBashEngine` proves
+  its own sensitivity the same way: after confirming its cases pass, a
+  mutation check on a temporary copy (one extra newline injected into
+  `Prompt`) must make all of them fail — otherwise the comparison could be
+  vacuously true, the same pitfall as "a mutant that behaves like the
+  original and proves nothing" above.
+
+Without this, a gate can silently stop checking anything (a wrong path, a
+swallowed exit code) while every reported run still shows green.
 
 ## What the suite does not judge
 
