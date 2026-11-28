@@ -78,3 +78,6 @@ send it):
   leave it.
 - `config validate` from a subdirectory still uses the state of the current
   directory. Parity: leave it.
+- An exported `CDPATH` can change how the bash engine resolves a relative plan
+  directory (a match under `CDPATH` ends in exit 2). `internal/plan` ignores
+  `CDPATH`; this difference is not among the fixes in `ref/parity.md`.
