@@ -81,11 +81,18 @@ high   = ["claude-high", "omp-high", "devin-high", "devin-high-glm"]
 ## Load checks
 
 - Unknown keys or placeholders are errors.
+- Keys are case-sensitive: a key written in another case is unknown. The TOML
+  library ignores case even in strict mode, so the loader needs its own check.
+- Required and non-empty: `argv`, `prompt`, `output` and `skills_dir` of each
+  agent, and `agent` and `model` of each model.
+- An empty file, or one without `[agents]`, `[models]` or `[fallback]`, is an
+  error.
+- `no_thinking.argv = []` is an error.
 - `{no_thinking}` present if and only if `no_thinking.argv` exists;
   `{prompt_file}` if and only if `prompt = "file"`; `{console_output}` if and only
   if `output = "file"`.
-- Model names under `[models]` are free: add as many as needed. New agents are
-  allowed.
+- Model names under `[models]` are free: add as many as needed. A name with dots
+  goes in quotes. New agents are allowed.
 
 ## `config validate`
 

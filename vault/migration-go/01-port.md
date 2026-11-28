@@ -18,7 +18,8 @@ catalog. The reference is what the code does, not what the spec says.
   exit codes and log names.
 - `go.mod` at the root, module `gubia`; `cmd/gubia` and
   `internal/{plan,catalog,state,engine}`.
-- Standard library CLI and one dependency: a TOML library.
+- Standard library CLI and one dependency:
+  `github.com/pelletier/go-toml/v2` v2.4.3.
 - `just install-config` builds and installs to `~/.local/bin/gubia`.
   `just test` runs `go test` and bats. Update `scripts/lint-gubia.sh`.
 - Update `README.md` and `vault/spec/` (engine, catalog, installation, index),
@@ -72,9 +73,6 @@ send it):
 
 ## Open points
 
-- Bash starts the agent with SIGINT and SIGQUIT ignored; a Go child does not by
-  default. Decide whether to keep that.
-- Choose the TOML library.
 - `run` does not call `config validate` although the spec says so. Parity: leave it.
 - `run` does not validate the values of `memory_max` or `fallback_list`. Parity:
   leave it.

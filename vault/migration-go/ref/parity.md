@@ -47,6 +47,7 @@ what is easy to lose, not a full description.
 | An escaped child keeps the lock after the engine exits | The child does not inherit the lock |
 | Non-numeric `loop_max_logs` crashes with exit 1; `0` deletes every log | Integer >= 1, else exit 2 |
 | A state key missing on reload keeps the previous or environment value | Each read starts empty; any of the six keys missing is exit 2 |
+| The agent starts with SIGINT and SIGQUIT ignored (the engine launches it as a background job) | The agent starts with the default SIGINT and SIGQUIT |
 
 Accepted consequences:
 
