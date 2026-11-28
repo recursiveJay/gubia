@@ -85,8 +85,8 @@ This is two compounding failures, not one:
   files outside that scope. This is the mechanism that would have caught the
   observed case mechanically instead of relying on the agent's own honesty in
   its log line.
-- `vault/knowledge/one-action-per-iteration-exception-is-not-a-batching-license.md`
-  is updated once the contract wording lands: its "forward edit" section
+- `vault/knowledge/plan-x-state-unreliable-without-cross-check.md`
+  is updated once the contract wording lands: its "forward edits" section
   currently documents the symptom; it should note that the fix moved the
   guidance from vault-knowledge-only into the engine-injected contract
   itself, so it's enforced (or at least flagged) for every future loop run,

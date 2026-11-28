@@ -1,11 +1,11 @@
 ---
 name: tests-need-a-hermetic-environment
-description: "Three ways to contaminate a test with the developer's real environment (untrimmed PATH, real $HOME, an ambient GUBIA_AGENTS_SH) that break assertions or pollute the machine; all require isolating the environment before running, not relying on PATH order."
+description: "Ways to contaminate a test with the developer's real environment (untrimmed PATH, real $HOME, an ambient GUBIA_AGENTS_SH, tools in /usr/bin such as systemd-run) that break assertions or pollute the machine; all require isolating the environment before running, not relying on PATH order."
 type: pitfall
 ---
 
-Three incidents of the same underlying problem — a test that assumes
-isolation from the real environment without enforcing it:
+One underlying problem — a test that assumes isolation from the real
+environment without enforcing it:
 
 ## Untrimmed fake PATH does not hide real host binaries
 
@@ -70,9 +70,26 @@ in place, `just test` needs no `env -u` wrapper.
 - The helper does not isolate `HOME` or `PATH`: the two sections above still
   apply.
 
+## Tools in the system directories still answer
+
+A trimmed `PATH` that keeps `/usr/bin:/bin` still reaches what is installed
+there, `systemd-run` among them. The default `memory_max` is `8G`, so an engine
+test can launch the real one.
+
+- With the memory limit off, put a `systemd-run` stub that exits 99 first on
+  the `PATH`: a call is then a visible defect.
+- To record the wrapper, use a stub that saves its argv and `exec`s what
+  follows `--` (`tests/blackbox_process_memory_limit.bats`).
+- To make a tool absent, replace the system directories with a directory of
+  links to everything in them except that tool, and check with `command -v`
+  (`hide_systemd_run`, same file).
+- To make an agent CLI absent, also assert that `/usr/bin` and `/bin` do not
+  hold it (`tests/blackbox_cli_exit_codes.bats`).
+
 ## Common rule
 
 Any skills-installer test must be born with a temporary `$HOME` (mktemp) +
 PATH with stubs, and `! -e` verified paths; pattern committed in
-`tests/sync_skills_overwrite.bats` and
 `tests/sync_skills_detects_present_harnesses.bats`.
+`tests/sync_skills_overwrite.bats` uses a temporary `$HOME` but only prepends
+to the real `PATH`: do not copy that part.

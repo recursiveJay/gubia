@@ -85,8 +85,9 @@ the index the rotation left points to the real CLI that runs the next
 round.
 
 `agent_probe` is NO longer the loop's default agent: it remains as the
-catalog's test agent, reachable by tests and configuration, never selected
-by `run_resolve_agent` (which only resolves the four real functions).
+catalog's test agent, reachable by tests and configuration.
+`run_resolve_agent` has no list of agents of its own: it resolves whichever
+`agent_<name>` the selected `GUBIA_MODELS` entry names.
 
 Broken catalog = `die` with exit 2 (no rotation): a key of the active list
 with no entry in `GUBIA_MODELS`, or an agent without an `agent_*` function,

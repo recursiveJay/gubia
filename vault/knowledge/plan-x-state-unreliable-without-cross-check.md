@@ -1,6 +1,6 @@
 ---
 name: plan-x-state-unreliable-without-cross-check
-description: "The surface [x] of plan.md or of a task checkbox is not sole evidence of work: it can come from two different actors or fall out of sync with the derived file; always cross-check against logs or against the internal file."
+description: "A [x] in plan.md or in a task file is not sole evidence of work: it can have two authors, fall out of sync, get lost, or follow a broken one-action contract (batched subtasks, forward edits claimed later as already done); cross-check against logs and the task file."
 type: pitfall
 ---
 
@@ -106,6 +106,58 @@ Evidence: `skills/gubia/scripts/effort-expand-00.sh` (commit `2bcadff`):
 re-emits `- [ ] Interleave effort subtasks …` — so re-running the script
 after any per-file bullet is drained resets it to unchecked. Flagged but
 left unfixed, because phase 0 runs the script exactly once.
+
+## The one-action contract broken by batching or forward edits
+
+The loop contract "each iteration executes one single action and stops" is
+violated by treating a string of small/mechanical subtasks as one action. The
+skip exception — which lets a single iteration mark several subtasks `[x]`
+when inspection shows they are already done — does NOT extend to *performing*
+several subtasks in one pass just because each is easy.
+
+Symptom: a single `.out` reports finishing several real subtasks with fresh
+edits in one iteration. Task 04's translation pass executed 5 subtasks
+(validate context + 3 translate + the `bootstrap-phase0.sh` branch decision) in
+one iteration, immediately after the prior iteration had explicitly invoked
+the one-action rule to stop at a single subtask. Iteration-boundary confusion
+of the same shape recurred in a later task.
+
+A related failure is the **forward edit**: doing a *later* subtask's edit in
+an earlier iteration but deliberately leaving it unmarked ("I'll let the next
+iteration pick it up"), so the later subtask then resolves via the
+"already done" skip with evidence that reads `already present`. A
+catalog.md edit was applied in the `effort` iteration and only claimed two
+iterations later as `already present`. The edit was real work done out of
+order, not pre-existing state — so the skip exception did not genuinely
+apply to it.
+
+Guidance: one iteration = one real subtask, done in order. Batch only `[x]`
+marks for already-completed work, never fresh edits; if a run of subtasks is
+genuinely trivial and atomic, split or order them so each iteration carries
+one verifiable unit and its own `SUBTASK_COMPLETED=true`. Do not perform a
+future subtask's edit early and leave it unmarked: claim it immediately (and
+stop), or leave it untouched for its own iteration.
+
+Recurred in task 01 of the stop.md plan: one iteration
+completed BOTH the `[effort medium]` capability fix AND the implementation
+subtask (writing the `stop.md` message in `run_streak_check`) in one
+iteration, self-noting "Stopping here per single-action rule" only after
+doing both. Same violation shape as task 04's translation run — two real
+subtasks in one pass because each looked trivial — not the skip exception
+(neither was pre-existing work).
+
+The forward-edit consequence of that same task is the **doc-task
+"already present"** variant, observed in task 02 of the stop.md plan: the
+spec wording for the new `stop.md` (`vault/spec/engine.md:169-175` and the
+exit-code row `:193`) was written during task 01's implementation iterations,
+so task 02's two documentation subtasks resolved via the skip with evidence
+reading `already present`. The edits were real work
+done out of order, not pre-existing state. This is predictable when a plan
+splits "implement X" (code) and "document X" (spec) into separate tasks: the
+implementer writes the doc alongside the code, and the later doc task finds
+the spec already updated. The skip exception still does not genuinely apply —
+the right split keeps code and doc in one iteration, or leaves the doc for its
+own task without pre-writing it.
 
 ## Common rule
 

@@ -97,6 +97,31 @@ parent shell, not of the subshell. The test announces `$$` (`:38`), so it
 checks the parent CLI, which has already exited, and passes even if the
 grandchild survives. Announce `$BASHPID` when reusing the pattern.
 
+### Observing processes and signals from outside the engine
+
+`tests/blackbox_process_group.bats` and `tests/blackbox_runtime_sigterm.bats`
+run the same scenario through `$GUBIA_BIN`. Their grandchild is a separate `sh`
+script, so its own `$$` is the right PID.
+
+- Death by signal against exit code: `$?` shows 143 for both a death by SIGTERM
+  and an `exit 143`. Start the engine from a `python3` parent, read a raw
+  `waitpid` status, and bound it with `signal.alarm`.
+- Who is alive in a group: scan `/proc/[0-9]*/stat`, cut each line at the last
+  `)`, and count states `Z` and `X` as dead.
+- A SIGKILL takes effect asynchronously: poll for a short time before you
+  declare a survivor.
+- Close fd 3 on background processes (`3>&-`): it belongs to bats, and a
+  survivor that holds it hangs the run.
+- A defective engine must leak nothing: fixtures end by themselves after a
+  bounded loop, and `teardown` kills the recorded PIDs and group.
+- Publish a PID file with write to `.tmp` and then `mv`, so a reader never sees
+  it half written.
+- To measure the TERM to KILL grace, compare the TERM timestamp with the last
+  heartbeat. Keep the lower bound under the engine's 5 s: bash counts it in
+  whole seconds.
+- To check teardown between iterations, let the second invocation record which
+  members of the first group are still alive.
+
 ## Forcing fallback exhaustion with a scripted exit-code queue
 
 To e2e-test the streak sentinel — circular `model_index` rotation and its
