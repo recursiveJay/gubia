@@ -13,7 +13,8 @@
 # regenerated on every run of the fake CLI and has no place in history.
 .fixture-log/
 
-plan/
+# The loop's own plan, at the root only: `internal/plan` is a Go package.
+/plan/
 
 # Local Obsidian config for vault/.
 vault/.obsidian/
