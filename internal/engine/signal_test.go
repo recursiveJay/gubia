@@ -11,6 +11,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"gubia/internal/plan"
 )
 
 // A signal ends the whole process, so the tests run the engine in another one:
@@ -20,6 +22,9 @@ const (
 	engineLaunch = "GUBIA_TEST_ENGINE_LAUNCH"
 	// engineDir holds the directory of the marks of the engine and the agent.
 	engineDir = "GUBIA_TEST_ENGINE_DIR"
+	// engineLock holds the plan whose lock the engine takes before the launch,
+	// when it is set.
+	engineLock = "GUBIA_TEST_ENGINE_LOCK"
 )
 
 // engineReturned is the exit code of an engine that Wait returns to.
@@ -32,7 +37,8 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// runEngine launches one agent and waits for it. It marks "started" after Start
+// runEngine launches one agent and waits for it. With engineLock it first takes
+// the lock of that plan, which it never releases. It marks "started" after Start
 // and calls Wait only when the mark "wait" exists. If the mark "twice" exists
 // when Wait returns, it removes the marks "finish" and "pgid", launches the
 // agent again, marks "restarted" and waits for it. After the last Wait returns,
@@ -43,6 +49,16 @@ func runEngine(encoded, dir string) int {
 	if err := json.Unmarshal([]byte(encoded), &launch); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
+	}
+	if path := os.Getenv(engineLock); path != "" {
+		p, err := plan.Resolve(path)
+		if err == nil {
+			_, err = AcquireLock(p)
+		}
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
 	}
 	agent, err := launch.Start()
 	if err != nil {

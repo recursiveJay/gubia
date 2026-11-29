@@ -81,3 +81,7 @@ send it):
 - An exported `CDPATH` can change how the bash engine resolves a relative plan
   directory (a match under `CDPATH` ends in exit 2). `internal/plan` ignores
   `CDPATH`; this difference is not among the fixes in `ref/parity.md`.
+- A catalog with invalid content fails in the bash engine at `source`, after the
+  lock; the Go engine loads `agents.toml` before the lock, so that error creates
+  no lock file and wins over a busy lock. Exit 2 in both. This difference is not
+  among the fixes in `ref/parity.md`.

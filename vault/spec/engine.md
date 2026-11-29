@@ -155,7 +155,7 @@ after a level change `state_read` clears it upon detecting that
 **Circular within the effort level** (`gubia:289`
 `state_rotate_model_index`): exit ≠ 0 → `model_index++`; past the last
 one, back to `0`. The decision is made by `run_decide_rotation`
-(`gubia:999`):
+(`gubia:1007`):
 
 - rc 0: the iteration went well. The streak closes (`run_streak_reset`)
   and **no rotation happens**: the model that just worked is the one to
@@ -164,7 +164,7 @@ one, back to `0`. The decision is made by `run_decide_rotation`
   rotating (`run_streak_mark`), rotation happens, and it's checked whether
   the rotation came back to the saved index (`run_streak_check`).
 
-**Streak sentinel** (`gubia:736`): the `model_index` of the first failure
+**Streak sentinel** (`gubia:740`): the `model_index` of the first failure
 is saved; if it's reached again without any successful iteration in
 between, it aborts with `fallback-exhausted` (exit 3). Before exiting, it
 writes a `stop.md` next to the plan (`dirname "$run_plan_abs"/stop.md`)
@@ -194,10 +194,10 @@ engine.
 | 130 | Interrupted by SIGINT |
 
 rc 126/127 (non-executable / not-found CLI) are an immediate `die` with
-exit 2, **never rotating** (`gubia:1247` `invoke_rc_die`): rotating would
+exit 2, **never rotating** (`gubia:1254` `invoke_rc_die`): rotating would
 burn the whole list in seconds repeating the same installation error.
 Signal interruption is checked **before** interpreting the rc
-(`gubia:923` `run_invoke_iteration`): a SIGINT produces rc=130 from
+(`gubia:931` `run_invoke_iteration`): a SIGINT produces rc=130 from
 `wait`, and without that check the engine would rotate model over a
 user's Ctrl-C.
 
@@ -264,14 +264,14 @@ engine blocked waiting on it).
 
 After each iteration's files are written, the engine prunes
 `.gubia/logs/` to the `loop_max_logs` most-recent iteration log sets
-(`gubia:1598` `run_prune_logs`, called post-write in the loop at
-`gubia:1782` `run_prune_logs || true`). The retention unit is the
+(`gubia:1599` `run_prune_logs`, called post-write in the loop at
+`gubia:1783` `run_prune_logs || true`). The retention unit is the
 **iteration set** — every file sharing one numeric `<log_seq>` prefix across
 the `.prompt`, `.out`, `.err`, and `.console` suffixes — and it is treated
 atomically: every suffix of a pruned set is deleted, never a subset (R1).
 
 The `<log_seq>` prefix is a **monotonic sequence number**, not the
-per-invocation iteration counter: `run_infer_log_seq` (`gubia:1561`)
+per-invocation iteration counter: `run_infer_log_seq` (`gubia:1562`)
 sets `run_log_seq` to the highest strictly-numeric prefix among
 `.gubia/logs/*.prompt` (or `0` when none exist) at the start of each
 `gubia run`, and the loop pre-increments it before every iteration
