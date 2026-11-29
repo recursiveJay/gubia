@@ -11,7 +11,7 @@ without misdiagnosing it:
 
 `.gubia/logs/` rotation keeps iteration sets ordered by modification time,
 never by the numeric `<iter>` prefix. The prefix is a monotonic log
-sequence number: `run_infer_log_seq` (`gubia:1561`) sets it to the
+sequence number: `run_infer_log_seq` (`gubia:1562`) sets it to the
 highest strictly-numeric `.prompt` prefix on disk (or `0` when none
 exist), and the loop pre-increments it before each iteration, so a
 relaunch continues where the previous run stopped instead of restarting
@@ -23,7 +23,7 @@ not depend on how the prefix was assigned, so logs left by an engine
 that restarted the prefix at 1 on every relaunch, or a hand-copied set,
 still prune oldest-first (PRD R2). The always-written `<iter>.prompt` is
 the mtime anchor for a set, because `invoke_prepare` writes it
-unconditionally every iteration (`gubia:1110-1112`).
+unconditionally every iteration (`gubia:1120`).
 
 Do not re-introduce numeric-prefix ordering in any future log-retention or
 ordering change; mtime ordering is the one behaviour that holds across
@@ -34,10 +34,10 @@ every prefix-assignment history, including logs this engine did not write.
 Ordering by mtime says which sets survive; `loop_max_logs` says how many.
 Beyond that count the sets are **deleted**, every suffix of each
 (`prompt`/`out`/`err`/`console`) atomically and non-abortively
-(`run_prune_logs`, `gubia:1563-1596`; `rm -f` guarded by `|| true` so a
+(`run_prune_logs`, `gubia:1599`; `rm -f` guarded by `|| true` so a
 broken prune never feeds the rotation streak). Only those four known
 suffixes are touched: `.gitkeep` and future engine files survive. The
-prune runs after every iteration (`gubia:1739`).
+prune runs after every iteration (`gubia:1783`).
 
 Consequence, which bites the knowledge corpus itself: any citation of the
 form `.gubia/logs/<iter>.out` written into a committed `vault/knowledge/`

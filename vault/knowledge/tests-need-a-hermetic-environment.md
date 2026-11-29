@@ -91,6 +91,10 @@ test can launch the real one.
   (`hide_systemd_run`, same file).
 - To make an agent CLI absent, also assert that `/usr/bin` and `/bin` do not
   hold it (`tests/blackbox_cli_exit_codes.bats`).
+- In Go, a zero `Launch` does not wrap, but `engine.DetectSystemdRun` searches
+  the `PATH` of the test process and finds the real one in `/usr/bin`. A test
+  that calls it, directly or through the engine, puts a stub first or trims the
+  `PATH` for the detection (`internal/engine/memory_test.go`).
 
 ## Common rule
 

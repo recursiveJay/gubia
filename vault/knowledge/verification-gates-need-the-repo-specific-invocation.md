@@ -52,6 +52,16 @@ bats over `tests/*.bats`. To run a single file without `just`, call the
 vendored binary by path:
 `tests/vendor/bats-core/bin/bats tests/<file>.bats`.
 
+## A forbidding `grep` also reads comments
+
+A criterion such as "`grep -rnE 'ulimit|pkill|killall' cmd internal
+--include='*.go' --exclude='*_test.go'` prints nothing" fails on a comment that
+only says the engine does not use the term. A `[judge]` rejected the
+`systemd-run` subtask of task 06 for a doc comment in
+`internal/engine/memory.go` that named `ulimit -v`, with all tests green. Run
+the criterion's `grep` before marking the subtask, and word such comments
+without the forbidden term.
+
 ## Common rule
 
 When a task's Constraints or a `[judge]` acceptance criterion names a

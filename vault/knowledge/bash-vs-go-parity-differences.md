@@ -1,6 +1,6 @@
 ---
 name: bash-vs-go-parity-differences
-description: Where the Go port can diverge from the bash engine without any test or parity note saying so (global umask and locale, empty versus absent values) and the one deliberate difference (CDPATH); consult before porting a piece of the engine or chasing a parity mismatch.
+description: Where the Go port can diverge from the bash engine without any test or parity note saying so (global umask and locale, signal dispositions, empty versus absent values, unprobed gaps in the launch) and the one deliberate difference (CDPATH); consult before porting a piece of the engine, wiring the run loop or chasing a parity mismatch.
 type: pitfall
 ---
 
@@ -21,6 +21,34 @@ function repeats them, so a function ported on its own loses both.
   (`syscall.Umask(0o022)`, restored in `t.Cleanup`) in a test that is not
   parallel: the umask belongs to the process
   (`internal/state/state_test.go`, `TestParityStatePermissions`).
+- `Launch.Start` (`internal/engine/launch.go`) sets umask 077 on the engine
+  process and leaves it, but adds `LC_ALL=C` only to the agent's environment.
+  Whatever the caller creates before the first launch gets neither.
+
+## Signals: the defaults of Go are not those of bash
+
+Compare every signal, not only the ones that `gubia` traps. The first port
+covered SIGINT and SIGTERM, and still died on SIGHUP and SIGQUIT and left the
+agent alive. With only an `EXIT` trap, bash runs it and dies on SIGHUP, and
+ignores SIGQUIT: probe a doubtful signal with such a minimal script.
+
+- A child inherits an ignored signal, and gets the default one in place of a
+  handler. To survive a signal and still give the agent the default, take it
+  with `signal.Notify` on a channel that nothing reads, never `signal.Ignore`.
+- `signal.Notify` changes what `signal.Ignored` reports: read the dispositions
+  of the start once, when the package loads. Otherwise a second launch treats
+  an ignored SIGINT as a live one.
+- `signal.Notify` with no signal listed relays all of them: be careful with a
+  filtered list that can end up empty.
+- To end by a signal: `signal.Reset`, signal the own process, wait (delivery is
+  asynchronous), then exit 128+n as the last resort.
+- Test a change of disposition with two launches in one engine process, and
+  read the engine's wait status from outside (`internal/engine/signal_test.go`,
+  `TestFixAgentDefaultSignals`, `TestSignalIgnoredAtStart`).
+
+SIGQUIT is covered only from the first `Launch.Start` on. Before it, SIGQUIT
+still ends the Go engine: the run loop has to cover its own start.
+`plan/task/07.md` did not mention this when task 06 closed.
 
 ## Empty and absent are different values
 
@@ -32,6 +60,20 @@ optional or validated value, test the empty case and the absent case.
 Symptom of both sections: the Go tests pass and the port still differs. The
 first `internal/state` package rejected an empty `memory_max` and created files
 with modes 0755/0644 (fixed in commit `4c26c80`).
+
+## Open gaps in the launch (found by reading, not probed)
+
+Neither is among the fixes in `ref/parity.md`. Check them in the differential
+comparison before calling it parity.
+
+- A command that is not on the `PATH`, with no `systemd-run` wrapper: bash
+  creates `.out` and `.err` and dies with `agent is not executable or not found
+  (exit 127)` (`invoke_rc_die`). Go returns before it creates either file, with
+  `cannot launch the agent`. Both are exit 2. A command that cannot be executed
+  also gets the Go message.
+- An engine started with SIGTERM ignored: bash cannot trap it, so it stays
+  ignored. `watchSignals` reads the start disposition of SIGHUP and SIGINT only
+  and relays SIGTERM always.
 
 ## Deliberate difference: `CDPATH`
 

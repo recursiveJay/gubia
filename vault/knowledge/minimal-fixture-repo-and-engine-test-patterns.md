@@ -190,14 +190,16 @@ never the script's internal wording beyond that contract.
 
 To assert on a launch (argv, environment, stdin, process attributes), use
 `tests/fixtures/recording-cli.sh` instead of the `repo-minimal` fixture
-above: it does no work over the plan, it only records its own invocation.
+above: it does no work over the plan, it records its own invocation.
 
 ### Use
 
 1. Put it on the test's `PATH`, by symlink or copy, under the name the
    catalog invokes.
 2. Set `FAKE_CLI_RECORD_DIR` (required) and, to script a failure,
-   `FAKE_CLI_EXIT_CODE`. Exit 64 means that it could not record.
+   `FAKE_CLI_EXIT_CODE`. Exit 64 means that it could not record. On success it
+   writes only what `FAKE_CLI_STDOUT` and `FAKE_CLI_STDERR` hold (default
+   nothing): set them to assert on the output files.
 3. Read `$FAKE_CLI_RECORD_DIR/<n>/`, one directory per invocation, `n` from
    1. The header of the script lists the files.
 
