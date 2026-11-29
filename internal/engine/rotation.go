@@ -59,7 +59,7 @@ func (s *streak) wrapped(index int) bool {
 // cannot be read, or that lost its model_index, is not a change: the rotation
 // reports it.
 func (s *runSetup) changedOnDisk(read state.State) bool {
-	now, err := state.Read(s.statePath())
+	now, err := state.Read(s.statePath)
 	if err != nil || now.ModelIndex == "" {
 		return false
 	}
@@ -87,7 +87,7 @@ func (s *runSetup) decideRotation(read, st state.State, rc int, stderr io.Writer
 	// The index the iteration used (see guardModelIndex).
 	failed, _ := strconv.Atoi(st.ModelIndex)
 	s.streak.fail(failed)
-	next, err := state.RotateModelIndex(s.statePath(), failed, s.catalog.FallbackLen(st.EffortLevel), stderr)
+	next, err := state.RotateModelIndex(s.statePath, failed, s.catalog.FallbackLen(st.EffortLevel), stderr)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 2, true

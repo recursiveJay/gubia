@@ -20,20 +20,20 @@ binary or `inspect` subcommands inherited from the original.
 
 ## Command-line interface
 
-The interface is **mixed**, not purely positional (`gubia:2105` `main`):
+The interface is **mixed**, not purely positional (`gubia:2215` `main`):
 
 - `gubia run <plan-path> [max-iterations]` — the loop. `gubia <plan-path>`
   is an alias (only if the first argument is an existing file). Default of
   `max-iterations`: 500. The cap is local to the invocation: it isn't
   persisted, and a relaunch after a normal stop gets its N iterations back
-  (`gubia:1526` `run_resolve_max_iterations`).
+  (`gubia:1535` `run_resolve_max_iterations`).
 - `gubia effort set <low|medium|high>` — invoked by the agent from an
   `[effort …]` subtask. Writes two keys (see "Local state").
 - `gubia config validate` — preflight: validates catalog, scalars and
   skills.
 - `gubia -h|--help|help` (and `gubia run -h|--help`) — prints usage to
   stdout and exits 0, **before** creating `state.env` or launching
-  anything (`gubia:2105`).
+  anything (`gubia:2215`).
 
 `main` guarantees state before dispatching: `state_ensure` + `state_read`
 + `state_validate` run for every subcommand except help, so a corrupt
@@ -317,19 +317,19 @@ ever gets split, the cut is by layer — by shared data, not by size.
 
 ### Engine capabilities
 
-- **Locate the active task file** (`gubia:459`
+- **Locate the active task file** (`gubia:460`
   `run_locate_active_task`): `grep -m1` for the plan's first `- [ ]`,
   extraction of the markdown link's path `](…)` (plain form or angle
   brackets `](<…>)`), resolved **relative to the plan's directory**. Exit
   1 if none remain pending (not an error); exit 2 if the first `- [ ]`
   carries no link (malformed plan). That's the entirety of v1's
   "parsing".
-- **Validate configuration** (`gubia:2070` `cmd_config_validate`):
+- **Validate configuration** (`gubia:2180` `cmd_config_validate`):
   sources `agents.sh` and checks with `declare -F` the four agent
   functions (`agent_codex`, `agent_claude`, `agent_omp`, `agent_devin`);
   the 6 `state.env` scalars present and in domain; and the `gubia` and
   `judge` skills installed in each model's harness on the active fallback
-  list (`gubia:1989` `config_validate_skills`). `agent_probe` isn't
+  list (`gubia:2099` `config_validate_skills`). `agent_probe` isn't
   required: it's the catalog's test agent, not a CLI. It accumulates all
   failures and reports in one pass; exit 2 if anything fails.
 - **Write `state.env`**: `gubia effort set` sets `effort_level` and

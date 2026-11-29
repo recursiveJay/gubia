@@ -72,7 +72,7 @@ func TestFixModelIndexRange(t *testing.T) {
 			if got := readFile(t, ".gubia/state.env"); got != want {
 				t.Errorf("state.env = %q, want %q", got, want)
 			}
-			warning := "gubia: " + mustAbs(t, ".gubia/state.env") + ": model_index=" + c.index +
+			warning := "gubia: .gubia/state.env: model_index=" + c.index +
 				" out of range of the active list (length 3); falling back to 0\n"
 			if got := strings.Count(stderr.String(), warning); got != c.wantWarnings {
 				t.Errorf("warnings = %d, want %d; stderr = %q", got, c.wantWarnings, stderr.String())

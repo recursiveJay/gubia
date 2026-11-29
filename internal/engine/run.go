@@ -10,9 +10,6 @@ import (
 	"gubia/internal/state"
 )
 
-// stateFile is the local state of a run, relative to the project root.
-const stateFile = ".gubia/state.env"
-
 // Run runs the whole engine for request, as the bash engine's cmd_run does:
 // setup (see setupRun) followed by the iteration loop, returning the process
 // exit code. It releases the lock it takes before returning, whichever way the
@@ -46,11 +43,6 @@ func exportState(st state.State) {
 	os.Setenv("loop_max_logs", st.LoopMaxLogs)
 }
 
-// statePath is the path of this run's local state.
-func (s *runSetup) statePath() string {
-	return s.plan.Root + "/" + stateFile
-}
-
 // guardModelIndex returns st with a model_index of 0, and warns, when the one
 // read is outside the active fallback list: state.env can be left with a stale
 // index if `effort set` dies between its two writes. state.env is not written. An
@@ -64,7 +56,7 @@ func (s *runSetup) guardModelIndex(st state.State, stderr io.Writer) state.State
 		return st
 	}
 	fmt.Fprintf(stderr, "gubia: %s: model_index=%s out of range of the active list (length %d); falling back to 0\n",
-		s.statePath(), st.ModelIndex, length)
+		s.statePath, st.ModelIndex, length)
 	st.ModelIndex = "0"
 	return st
 }
@@ -79,9 +71,9 @@ func (s *runSetup) loop(stderr io.Writer) int {
 				s.plan.StopFile(), iter, s.maxIterations)
 			return 0
 		}
-		st, err := state.Read(s.statePath())
+		st, err := state.Read(s.statePath)
 		if err == nil {
-			err = state.Validate(s.statePath(), st)
+			err = state.Validate(s.statePath, st)
 		}
 		if err != nil {
 			fmt.Fprintln(stderr, err)

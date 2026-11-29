@@ -18,6 +18,10 @@ var Keys = []string{
 	"effort_level", "fallback_list", "model_index", "thinking", "memory_max", "loop_max_logs",
 }
 
+// DefaultPath is the state of a loop, relative to the project root. It is the
+// path of an engine that has no GUBIA_STATE_ENV, and messages spell it as is.
+const DefaultPath = ".gubia/state.env"
+
 // State is the 6 keys of state.env, read as plain strings. Validate checks
 // their ranges.
 type State struct {

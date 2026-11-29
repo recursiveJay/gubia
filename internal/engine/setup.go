@@ -10,6 +10,7 @@ import (
 
 	"gubia/internal/catalog"
 	"gubia/internal/plan"
+	"gubia/internal/state"
 )
 
 // defaultMaxIterations is the number of iterations of a run that names none.
@@ -25,6 +26,9 @@ type RunRequest struct {
 	MaxIterations string
 	// MemoryMax is the memory_max of that first read of the state.
 	MemoryMax string
+	// StatePath is the state that the run reads and writes, relative to the
+	// working directory unless it is absolute. Empty means state.DefaultPath.
+	StatePath string
 }
 
 // SetupError is a run that ends before its first iteration, with the exit code
@@ -48,6 +52,8 @@ type runSetup struct {
 	maxIterations int64
 	systemdRun    bool
 	logsDir       string
+	// statePath is the local state, as the request spells it.
+	statePath string
 	// logSeq is the highest sequence number of the log sets on disk.
 	logSeq int64
 	// streak starts empty: a restarted engine has no failures behind it.
@@ -96,6 +102,10 @@ func setupRun(request RunRequest, warnings io.Writer) (*runSetup, error) {
 		_ = lock.Release()
 		return nil, &SetupError{Code: 1, err: fmt.Errorf("gubia: run: cannot create the log directory: %w", err)}
 	}
+	statePath := request.StatePath
+	if statePath == "" {
+		statePath = state.DefaultPath
+	}
 	return &runSetup{
 		plan:          p,
 		catalog:       c,
@@ -104,6 +114,7 @@ func setupRun(request RunRequest, warnings io.Writer) (*runSetup, error) {
 		systemdRun:    systemdRun,
 		logsDir:       logsDir,
 		logSeq:        inferLogSeq(logsDir),
+		statePath:     statePath,
 	}, nil
 }
 

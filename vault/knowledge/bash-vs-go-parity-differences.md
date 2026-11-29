@@ -1,6 +1,6 @@
 ---
 name: bash-vs-go-parity-differences
-description: Where the Go port can diverge from the bash engine without any test or parity note saying so (global umask and locale, exported variables, signal dispositions, empty versus absent values, unprobed gaps in the launch, an inherited GUBIA_STATE_ENV) and the one deliberate difference (CDPATH); consult before porting a piece of the engine, wiring a subcommand or the run loop, or chasing a parity mismatch.
+description: Where the Go port can diverge from the bash engine without any test or parity note saying so (global umask and locale, exported variables, signal dispositions, empty versus absent values, unprobed gaps in the launch) and the one deliberate difference (CDPATH); consult before porting a piece of the engine, wiring a subcommand or the run loop, or chasing a parity mismatch.
 type: pitfall
 ---
 
@@ -81,14 +81,6 @@ comparison before calling it parity.
 - An engine started with SIGTERM ignored: bash cannot trap it, so it stays
   ignored. `watchSignals` reads the start disposition of SIGHUP and SIGINT only
   and relays SIGTERM always.
-
-## Open gap in the run: an inherited `GUBIA_STATE_ENV`
-
-The bash `run` reads and writes `$GUBIA_STATE_ENV` when it is inherited
-(`gubia:34`). `runSetup.statePath` (`internal/engine/run.go`) always uses
-`.gubia/state.env` under the project root, and `ref/parity.md` says that
-`GUBIA_STATE_ENV` still overrides. Settle it in the dispatch of the
-subcommands; remove this section once it is settled.
 
 ## Deliberate difference: `CDPATH`
 
