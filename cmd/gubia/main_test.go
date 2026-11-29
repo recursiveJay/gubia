@@ -164,8 +164,14 @@ func (c *cli) read(t *testing.T, name string) string {
 // run calls the built engine at the root of the project.
 func (c *cli) run(t *testing.T, args ...string) result {
 	t.Helper()
+	return c.runIn(t, c.repo, args...)
+}
+
+// runIn calls the built engine in the directory dir.
+func (c *cli) runIn(t *testing.T, dir string, args ...string) result {
+	t.Helper()
 	cmd := exec.Command(binary, args...)
-	cmd.Dir = c.repo
+	cmd.Dir = dir
 	cmd.Env = c.env
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr

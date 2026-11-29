@@ -6,6 +6,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -58,10 +59,8 @@ func dispatch(args []string, stdout, stderr io.Writer) int {
 
 	// Every other command line starts on a state that exists and is valid, also
 	// when it goes on to be rejected.
-	statePath := os.Getenv("GUBIA_STATE_ENV")
-	if statePath == "" {
-		statePath = state.DefaultPath
-	}
+	effortSet := arg(0) == "effort" && arg(1) == "set"
+	statePath := resolveStatePath(effortSet)
 	st, code := startState(statePath, stderr)
 	if code != 0 {
 		return code
@@ -79,6 +78,8 @@ func dispatch(args []string, stdout, stderr io.Writer) int {
 	switch {
 	case len(args) == 0:
 		return 0
+	case effortSet:
+		return setEffort(statePath, arg(2), stderr)
 	case args[0] == "run":
 		if len(args) < 2 {
 			fmt.Fprintln(stderr, "gubia: run: missing plan path (usage: gubia run <plan-path> [max-iterations])")
@@ -92,6 +93,51 @@ func dispatch(args []string, stdout, stderr io.Writer) int {
 	}
 	fmt.Fprint(stderr, usage)
 	return 2
+}
+
+// resolveStatePath returns the path of the state: GUBIA_STATE_ENV when set, else
+// the default one under the working directory. The agent calls `effort set` from
+// wherever it works, so for that command the default is under GUBIA_ROOT when
+// set, a fix over the bash engine (vault/migration-go/ref/parity.md).
+func resolveStatePath(effortSet bool) string {
+	if path := os.Getenv("GUBIA_STATE_ENV"); path != "" {
+		return path
+	}
+	if root := os.Getenv("GUBIA_ROOT"); effortSet && root != "" {
+		// Not filepath.Join: it would resolve a ".." of the root by its text,
+		// which is wrong after a symbolic link.
+		return root + "/" + state.DefaultPath
+	}
+	return state.DefaultPath
+}
+
+// setEffort is `gubia effort set <level>`: it writes the level and puts
+// model_index back to 0, because the index belongs to the fallback list of the
+// level. It takes no lock: the agent calls it during an iteration, while the run
+// holds the lock of the plan.
+func setEffort(statePath, level string, stderr io.Writer) int {
+	switch level {
+	case "low", "medium", "high":
+	case "":
+		fmt.Fprintln(stderr, "gubia: effort set: missing level (usage: gubia effort set <low|medium|high>)")
+		return 2
+	default:
+		fmt.Fprintf(stderr, "gubia: effort set: invalid level: %s (expected: low|medium|high)\n", level)
+		return 2
+	}
+	for _, line := range [][2]string{{"effort_level", level}, {"model_index", "0"}} {
+		err := state.Write(statePath, line[0], line[1])
+		var corrupt *state.ValidationError
+		switch {
+		case errors.As(err, &corrupt):
+			fmt.Fprintln(stderr, err)
+			return 2
+		case err != nil:
+			fmt.Fprintf(stderr, "gubia: %v\n", err)
+			return 1
+		}
+	}
+	return 0
 }
 
 // startState creates the state at path when it is missing, reads it and
