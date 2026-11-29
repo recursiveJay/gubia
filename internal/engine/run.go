@@ -51,8 +51,27 @@ func (s *runSetup) statePath() string {
 	return s.plan.Root + "/" + stateFile
 }
 
+// guardModelIndex returns st with a model_index of 0, and warns, when the one
+// read is outside the active fallback list: state.env can be left with a stale
+// index if `effort set` dies between its two writes. state.env is not written. An
+// empty list has no index to fall back to: FallbackEntry rejects it.
+func (s *runSetup) guardModelIndex(st state.State, stderr io.Writer) state.State {
+	length := s.catalog.FallbackLen(st.EffortLevel)
+	// Validated by state.Validate: digits only. A number too large for an int
+	// converts to the largest one, which is out of range too.
+	index, _ := strconv.Atoi(st.ModelIndex)
+	if length == 0 || index < length {
+		return st
+	}
+	fmt.Fprintf(stderr, "gubia: %s: model_index=%s out of range of the active list (length %d); falling back to 0\n",
+		s.statePath(), st.ModelIndex, length)
+	st.ModelIndex = "0"
+	return st
+}
+
 // loop runs the iterations of the run, in the order of the bash engine's
 // cmd_run: stop check, state reread, invocation, log pruning, model rotation.
+// All of the iteration after the reread uses the model_index of guardModelIndex.
 func (s *runSetup) loop(stderr io.Writer) int {
 	for iter := int64(1); iter <= s.maxIterations; iter++ {
 		if s.plan.StopRequested() {
@@ -69,6 +88,8 @@ func (s *runSetup) loop(stderr io.Writer) int {
 			return 2
 		}
 		s.streak.observe(st.EffortLevel)
+		read := st
+		st = s.guardModelIndex(st, stderr)
 		exportState(st)
 		s.logSeq++
 		rc, exitCode, abort := s.runIteration(st, s.logSeq, stderr)
@@ -78,7 +99,7 @@ func (s *runSetup) loop(stderr io.Writer) int {
 		// Validated by state.Validate: an integer >= 1.
 		loopMaxLogs, _ := strconv.Atoi(st.LoopMaxLogs)
 		pruneLogs(s.logsDir, loopMaxLogs)
-		if exitCode, abort := s.decideRotation(st, rc, stderr); abort {
+		if exitCode, abort := s.decideRotation(read, st, rc, stderr); abort {
 			return exitCode
 		}
 	}
@@ -93,7 +114,7 @@ func (s *runSetup) loop(stderr io.Writer) int {
 // without interpreting rc or rotating models: none of those causes can be
 // fixed by trying another model (vault/migration-go/ref/parity.md).
 func (s *runSetup) runIteration(st state.State, logSeq int64, stderr io.Writer) (rc, exitCode int, abort bool) {
-	// Validated by state.Validate: an integer >= 0.
+	// Inside the active list, unless it is empty (see guardModelIndex).
 	modelIndex, _ := strconv.Atoi(st.ModelIndex)
 	entry, err := s.catalog.FallbackEntry(st.EffortLevel, modelIndex)
 	if err != nil {
@@ -127,10 +148,6 @@ func (s *runSetup) runIteration(st state.State, logSeq int64, stderr io.Writer) 
 		ConsolePath: fmt.Sprintf("%s/%d.console", s.logsDir, logSeq),
 		SystemdRun:  s.systemdRun,
 		MemoryMax:   st.MemoryMax,
-	}
-	if len(invocation.Argv) == 0 {
-		fmt.Fprintln(stderr, "gubia: run: cannot launch the agent: empty argv")
-		return 0, 2, true
 	}
 
 	agent, err := launch.Start()

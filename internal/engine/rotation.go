@@ -54,19 +54,37 @@ func (s *streak) wrapped(index int) bool {
 	return s.open && s.first == index
 }
 
+// changedOnDisk reports that the state.env of the run no longer has the
+// effort_level or the model_index of read, as after an `effort set`. A state that
+// cannot be read, or that lost its model_index, is not a change: the rotation
+// reports it.
+func (s *runSetup) changedOnDisk(read state.State) bool {
+	now, err := state.Read(s.statePath())
+	if err != nil || now.ModelIndex == "" {
+		return false
+	}
+	return now.EffortLevel != read.EffortLevel || now.ModelIndex != read.ModelIndex
+}
+
 // decideRotation applies the exit code rc of an iteration that ran with st, as
-// the bash engine's run_decide_rotation does. A success ends the streak and keeps
-// the model. A failure rotates model_index on disk, and when the rotation comes
-// back to the model of the first failure it writes the stop file. abort reports
-// that the run ends with exitCode: 3 for an exhausted fallback list, 2 for a
-// state.env that cannot take the new index, and 1 for a stop file that cannot be
-// written.
-func (s *runSetup) decideRotation(st state.State, rc int, stderr io.Writer) (exitCode int, abort bool) {
+// the bash engine's run_decide_rotation does; read is the state as read from
+// disk, which st differs from after guardModelIndex. A success ends the streak
+// and keeps the model. A failure rotates model_index on disk, and when the
+// rotation comes back to the model of the first failure it writes the stop file.
+// A failure during which the level or the index changed on disk does neither,
+// and leaves the streak as it is: the new values are not overwritten. abort
+// reports that the run ends with exitCode: 3 for an exhausted fallback list, 2
+// for a state.env that cannot take the new index, and 1 for a stop file that
+// cannot be written.
+func (s *runSetup) decideRotation(read, st state.State, rc int, stderr io.Writer) (exitCode int, abort bool) {
 	if rc == 0 {
 		s.streak.reset()
 		return 0, false
 	}
-	// Validated by state.Validate: an integer >= 0.
+	if s.changedOnDisk(read) {
+		return 0, false
+	}
+	// The index the iteration used (see guardModelIndex).
 	failed, _ := strconv.Atoi(st.ModelIndex)
 	s.streak.fail(failed)
 	next, err := state.RotateModelIndex(s.statePath(), failed, s.catalog.FallbackLen(st.EffortLevel), stderr)

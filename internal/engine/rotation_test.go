@@ -142,7 +142,10 @@ func TestRotation(t *testing.T) {
 			effort: "low", index: "0",
 			script: []string{
 				fail,
-				"sed -i 's/^effort_level=.*/effort_level=medium/' .gubia/state.env; exit 1",
+				// A new index too: this failure does not rotate (see
+				// TestFixEffortSetDuringFailure).
+				"sed -i -e 's/^effort_level=.*/effort_level=medium/' -e 's/^model_index=.*/model_index=2/' " +
+					".gubia/state.env; exit 1",
 				fail,
 			},
 			maxIterations: "3",
