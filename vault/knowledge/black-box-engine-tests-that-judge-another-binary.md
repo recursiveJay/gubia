@@ -62,12 +62,14 @@ assert it now fails, naming the defect in its output.
   it clean, injects one defect (a failing Go test, an unformatted file, a
   `go vet` finding), and asserts the gate now fails and names the offending
   file/test.
-- `internal/plan/bashparity_test.go`'s `TestPromptMatchesBashEngine` proves
-  its own sensitivity the same way: after confirming its cases pass, a
-  mutation check on a temporary copy (one extra newline injected into
-  `Prompt`) must make all of them fail — otherwise the comparison could be
-  vacuously true, the same pitfall as "a mutant that behaves like the
-  original and proves nothing" above.
+- A differential test can pass because it compared nothing. Make it count the
+  compared cases, log the count and fail on zero, and compare the sets of cases
+  in both directions (`internal/catalog/bashcatalog_test.go`,
+  `TestShippedCatalogMatchesBash`).
+- A comparison can also be vacuously true. Check it once on a temporary copy
+  with the smallest defect (one extra newline in the `Prompt` of
+  `internal/plan` must make every case of `TestPromptMatchesBashEngine` fail).
+  The test file does not repeat this check by itself.
 
 Without this, a gate can silently stop checking anything (a wrong path, a
 swallowed exit code) while every reported run still shows green.

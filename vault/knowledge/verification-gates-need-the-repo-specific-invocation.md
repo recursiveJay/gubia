@@ -18,9 +18,9 @@ script with a shebang but no suffix), so that `find` **never picks it up**.
 even once.
 
 `scripts/lint-gubia.sh` covers the gap: it runs `just lint` and additionally
-`shellcheck -x gubia` explicitly, exiting with a non-zero code if either
-one fails. Before accepting the lint regression of a task that touches
-`gubia`, run `scripts/lint-gubia.sh` instead of plain `just lint`.
+`shellcheck -x gubia` explicitly. It also checks the Go module with `gofmt -l`
+and `go vet ./...`, and exits with a non-zero code if any check fails. Before
+accepting the lint regression of a task that touches `gubia`, run `scripts/lint-gubia.sh` instead of plain `just lint`.
 
 It happened in task 09 (`just lint` green while the tree carried the new
 test without shellcheck)
@@ -47,8 +47,9 @@ iteration, 2026-09-26).
 The binary is vendored as a git submodule at
 `tests/vendor/bats-core/bin/bats` (installed via `git submodule update --init
 tests/vendor/bats-core`), and the canonical gate is `just test`
-(`justfile:12-13`), which invokes it over `tests/*.bats` directly. To run a
-single file without `just`, call the vendored binary by path:
+(recipe `test` of `justfile`), which runs `go test -count=1 ./...` and then
+bats over `tests/*.bats`. To run a single file without `just`, call the
+vendored binary by path:
 `tests/vendor/bats-core/bin/bats tests/<file>.bats`.
 
 ## Common rule

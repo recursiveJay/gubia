@@ -1,15 +1,31 @@
 ---
 name: agent-invocation-and-catalog-in-gubia
-description: "How gubia defines, invokes, selects, decouples, and tests the agent catalog (config/agents.sh, invoke_prepare, run_resolve_agent, state_); consult before touching any piece of this subsystem."
+description: "How gubia defines, invokes, selects, decouples, and tests the agent catalog (config/agents.sh and its Go counterpart config/agents.toml, invoke_prepare, run_resolve_agent, state_); consult before touching any piece of this subsystem."
 type: decision
 ---
 
 # Agent invocation and catalog in gubia
 
-Five design decisions of the same subsystem — the agent catalog and
-invocation in `gubia` — consolidated here because they reference each other
-and touching them separately means touching the same mechanism from
-different angles.
+Design decisions of the same subsystem — the agent catalog and invocation in
+`gubia` — consolidated here because they reference each other and touching
+them separately means touching the same mechanism from different angles.
+
+## Two catalogs until the bash engine goes
+
+`config/agents.sh` serves the bash engine. `config/agents.toml` serves
+`internal/catalog`, which has no per-agent code and no fixed agent names: the
+`agent_*` functions, `invoke_prepare` and its `case` below are bash only.
+
+- Mirror a change of `config/agents.sh` in `config/agents.toml` and in the TOML
+  block of `vault/migration-go/ref/catalog-toml.md` (commit `683b278` changed
+  the bash catalog and the reference together).
+- `TestShippedCatalogMatchesBash`
+  (`internal/catalog/bashcatalog_test.go`) compares models, argv, env and
+  modes. It does **not** compare the fallback lists: check them by hand. The
+  test goes away with `config/agents.sh`.
+- A new field of the catalog types also needs its key in `catalogKeys`
+  (`internal/catalog/catalog.go`), or the load rejects it as unknown. The
+  comment above that check says why `go-toml` strict mode is not enough.
 
 ## Output contract of `config/agents.sh`: global variables, never a subshell
 
@@ -92,10 +108,12 @@ catalog's test agent, reachable by tests and configuration.
 Broken catalog = `die` with exit 2 (no rotation): a key of the active list
 with no entry in `GUBIA_MODELS`, or an agent without an `agent_*` function,
 aborts in `run_resolve_agent` before building any invocation. The
-non-aborting range guard (`model_index` >= length → 0) remains `state_`'s,
-not this one's: a badly indexed list is repaired; a catalog without the
-function or the model is a configuration failure that makes no sense to
-rotate.
+non-aborting range guard (`model_index` >= length → 0) belongs to `state_`,
+not to this function: a catalog without the function or the model is a
+configuration failure that makes no sense to rotate. In bash that guard
+(`state_guard_model_index`) is called by tests only, so an out-of-range index
+crashes the engine; the port fixes it (the "Fix" table of
+`vault/migration-go/ref/parity.md`).
 
 Evidence: `gubia:856-884` (`run_resolve_agent`), `gubia:931-941`
 (`run_invoke_iteration`), `tests/run_resolve_agent.bats` (valid input →

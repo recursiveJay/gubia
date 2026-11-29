@@ -48,8 +48,7 @@ Observable symptom: a pre-existing test (test 45, `gubia_config_validate*`)
 fails only when the suite is run under a live loop process, not under a
 clean shell — the classic "passes in CI, fails on the developer's host"
 signature. Ruled out as a regression by running `env -u GUBIA_AGENTS_SH
-just test` → 0. The suite now clears the variable itself (next section but
-one).
+just test` → 0. The suite now clears the variable itself (next section).
 
 Evidence: ambient `just test` failed test 45 as environmental
 (`GUBIA_AGENTS_SH` exported by the loop process, resolved directly at
@@ -69,6 +68,13 @@ in place, `just test` needs no `env -u` wrapper.
 - It looks at `setup()` only. Code at file level runs before the clearing step.
 - The helper does not isolate `HOME` or `PATH`: the two sections above still
   apply.
+
+Go tests call `testenv.Clear(t)` (`internal/testenv`) first in each test.
+
+- It uses `t.Setenv`, so the test cannot be parallel.
+- It does not isolate `HOME`: set a temporary one before creating any file.
+- `TestClearCoversTheBashHelper` fails when its list of variables and the one
+  of `tests/isolation.bash` differ: add a new variable to both.
 
 ## Tools in the system directories still answer
 

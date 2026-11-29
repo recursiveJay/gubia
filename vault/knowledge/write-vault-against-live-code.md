@@ -84,6 +84,14 @@ number and the edit stays auditable. Symptom of the opposite: a subtask
 edited backwards — removing a legitimate surviving match — just to reach the
 pinned count.
 
+A pinned baseline commit goes stale the same way. A criterion such as
+`git diff --exit-code <sha> -- <file>` exits 1 after any later legitimate
+change of the file, a human one included. When you validate the linked context,
+run `git log <sha>..HEAD -- <file>`; if it lists a commit, move the baseline in
+the task file and name that commit. Symptom: the `[judge]` has to pass a
+criterion that the output does not meet literally (`fca9054` as baseline of
+`config/agents.sh`, changed later by `683b278`).
+
 ## Split a fan-out inventory subtask into chunks before the loop runs it
 
 A reference-repoint subtask with tens of sites (e.g. 43 citations) spans far
