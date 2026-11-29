@@ -30,9 +30,9 @@
 declare -rA GUBIA_MODELS=(
     [codex-low]="codex gpt-5.6-luna"
     [codex-medium]="codex gpt-5.6-terra"
+    [claude-low]="claude haiku"
     [claude-medium]="claude sonnet"
     [claude-high]="claude opus"
-    [omp-low]="omp gemma4:31b"
     [omp-medium]="omp deepseek-v4-pro:0813"
     [omp-high]="omp glm-5.3"
     [devin-low]="devin gpt-6-luna"
@@ -48,8 +48,8 @@ declare -rA GUBIA_MODELS=(
 
 # shellcheck disable=SC2034
 declare -ra GUBIA_FALLBACK_LOW=(
+    claude-low
     devin-low
-    omp-low
 )
 
 # shellcheck disable=SC2034

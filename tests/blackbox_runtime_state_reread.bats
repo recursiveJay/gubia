@@ -116,7 +116,7 @@ assert_env_lacks() {
 }
 
 @test "state written by the agent: the next invocation gets its model, effort and state keys" {
-  state low default 0 true '' 20 >.gubia/state.env
+  state low default 1 true '' 20 >.gubia/state.env
   # The first agent changes all six keys, the second one only the model index.
   state high other 0 false 1536M 7 >"$steps/1"
   state high other 1 false 1536M 7 >"$steps/2"
@@ -128,7 +128,7 @@ assert_env_lacks() {
 
   assert_argv 1 --permission-mode dangerous --respect-workspace-trust false \
     --model gpt-6-luna --prompt-file "$repo/.gubia/logs/1.prompt" -p
-  assert_state_env 1 low default 0 true '' 20
+  assert_state_env 1 low default 1 true '' 20
 
   assert_argv 2 --permission-mode bypassPermissions --model opus --effort high -p
   assert_state_env 2 high other 0 false 1536M 7

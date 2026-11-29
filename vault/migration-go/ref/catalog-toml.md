@@ -50,9 +50,9 @@ skills_dir = "~/.config/devin/skills"
 [models]
 codex-low      = { agent = "codex",  model = "gpt-5.6-luna" }
 codex-medium   = { agent = "codex",  model = "gpt-5.6-terra" }
+claude-low     = { agent = "claude", model = "haiku" }
 claude-medium  = { agent = "claude", model = "sonnet" }
 claude-high    = { agent = "claude", model = "opus" }
-omp-low        = { agent = "omp",    model = "gemma4:31b" }
 omp-medium     = { agent = "omp",    model = "deepseek-v4-pro:0813" }
 omp-high       = { agent = "omp",    model = "glm-5.3" }
 devin-low      = { agent = "devin",  model = "gpt-6-luna" }
@@ -61,7 +61,7 @@ devin-high     = { agent = "devin",  model = "gpt-6-sol" }
 devin-high-glm = { agent = "devin",  model = "glm-5.3" }
 
 [fallback]
-low    = ["devin-low", "omp-low"]
+low    = ["claude-low", "devin-low"]
 medium = ["omp-medium", "claude-medium", "devin-medium"]
 high   = ["claude-high", "omp-high", "devin-high", "devin-high-glm"]
 ```
