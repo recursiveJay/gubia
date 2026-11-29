@@ -1,0 +1,270 @@
+package engine
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"gubia/internal/testenv"
+)
+
+// iterationCatalog is a catalog with one agent, reachable through the
+// recording fake CLI, defined for all three fallback levels.
+const iterationCatalog = `
+[agents.fake]
+argv = ["agent", "{model}", "{effort}"]
+prompt = "stdin"
+output = "stdout"
+skills_dir = "~/.fake/skills"
+
+[models]
+Fake = { agent = "fake", model = "small" }
+
+[fallback]
+low    = ["Fake"]
+medium = ["Fake"]
+high   = ["Fake"]
+`
+
+// iterationRepo makes the working directory a fresh repo with a plan, a state
+// file with the given content and a catalog, with the recording fake CLI on
+// the PATH under the name "agent". It returns the plan path, relative, and the
+// directory of the CLI's records.
+func iterationRepo(t *testing.T, catalogContent, stateContent string) (planPath, records string) {
+	t.Helper()
+	testenv.Clear(t)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+
+	bin := t.TempDir()
+	recorder, err := filepath.Abs("../../tests/fixtures/recording-cli.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(recorder, filepath.Join(bin, "agent")); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+":/usr/bin:/bin")
+	records = filepath.Join(t.TempDir(), "records")
+	t.Setenv("FAKE_CLI_RECORD_DIR", records)
+	t.Setenv("FAKE_CLI_EXIT_CODE", "0")
+
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(root)
+	writeFile(t, "plan.md", "# Plan\n")
+	writeFile(t, "agents.toml", catalogContent)
+	catalogPath, err := filepath.Abs("agents.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GUBIA_AGENTS_TOML", catalogPath)
+	if err := os.MkdirAll(".gubia", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(".gubia/state.env", []byte(stateContent), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return "plan.md", records
+}
+
+func defaultState() string {
+	return "effort_level=low\n" +
+		"fallback_list=default\n" +
+		"model_index=0\n" +
+		"thinking=true\n" +
+		"memory_max=\n" +
+		"loop_max_logs=20\n"
+}
+
+// The stop file ends the run at iteration 1 with exit 0, without invoking the
+// agent and without a log set.
+func TestIterationStopFile(t *testing.T) {
+	planPath, records := iterationRepo(t, iterationCatalog, defaultState())
+	if err := os.WriteFile("stop.md", []byte("stop"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	var stderr bytes.Buffer
+	code := Run(RunRequest{PlanPath: planPath, MaxIterations: "3"}, &stderr)
+
+	if code != 0 {
+		t.Errorf("code = %d, want 0", code)
+	}
+	want := "gubia: run: stop file present (" + mustAbs(t, "stop.md") +
+		"): stopping at iteration 1 of 3 without invoking the agent\n"
+	if got := stderr.String(); !strings.HasSuffix(got, want) {
+		t.Errorf("stderr = %q, want it to end with %q", got, want)
+	}
+	if entries, _ := os.ReadDir(records); len(entries) != 0 {
+		t.Errorf("the agent was invoked: %v", entries)
+	}
+}
+
+// A corrupt state.env aborts the run with exit 2 and state.Validate's message,
+// without invoking the agent.
+func TestIterationStateInvalid(t *testing.T) {
+	planPath, records := iterationRepo(t, iterationCatalog, "effort_level=sideways\n")
+
+	var stderr bytes.Buffer
+	code := Run(RunRequest{PlanPath: planPath}, &stderr)
+
+	if code != 2 {
+		t.Errorf("code = %d, want 2", code)
+	}
+	if !strings.Contains(stderr.String(), "missing key: fallback_list") {
+		t.Errorf("stderr = %q, want it to mention the missing key", stderr.String())
+	}
+	if entries, _ := os.ReadDir(records); len(entries) != 0 {
+		t.Errorf("the agent was invoked: %v", entries)
+	}
+}
+
+// A model_index whose level has no fallback list in the catalog aborts the run
+// with exit 2 and FallbackEntry's message, without invoking the agent.
+func TestIterationFallbackEntryError(t *testing.T) {
+	catalogWithoutHigh := `
+[agents.fake]
+argv = ["agent"]
+prompt = "stdin"
+output = "stdout"
+skills_dir = "~/.fake/skills"
+
+[models]
+Fake = { agent = "fake", model = "small" }
+
+[fallback]
+low    = ["Fake"]
+medium = ["Fake"]
+`
+	planPath, records := iterationRepo(t, catalogWithoutHigh, strings.Replace(defaultState(), "effort_level=low", "effort_level=high", 1))
+
+	var stderr bytes.Buffer
+	code := Run(RunRequest{PlanPath: planPath}, &stderr)
+
+	if code != 2 {
+		t.Errorf("code = %d, want 2", code)
+	}
+	if !strings.Contains(stderr.String(), "is outside fallback.high") {
+		t.Errorf("stderr = %q, want it to mention the missing fallback list", stderr.String())
+	}
+	if entries, _ := os.ReadDir(records); len(entries) != 0 {
+		t.Errorf("the agent was invoked: %v", entries)
+	}
+}
+
+// A successful iteration writes the prompt, invokes the agent with the active
+// model and effort, and the run ends at max_iterations with exit 0.
+func TestIterationInvokesAgent(t *testing.T) {
+	planPath, records := iterationRepo(t, iterationCatalog, defaultState())
+
+	var stderr bytes.Buffer
+	code := Run(RunRequest{PlanPath: planPath, MaxIterations: "1"}, &stderr)
+
+	if code != 0 {
+		t.Errorf("code = %d, want 0", code)
+	}
+	if !strings.Contains(stderr.String(), "max_iterations reached (1)") {
+		t.Errorf("stderr = %q, want it to mention max_iterations reached", stderr.String())
+	}
+	argv := readFile(t, filepath.Join(records, "1", "argv"))
+	if want := "small\x00low\x00"; argv != want {
+		t.Errorf("argv = %q, want %q", argv, want)
+	}
+	prompt := readFile(t, ".gubia/logs/1.prompt")
+	if !strings.HasPrefix(prompt, "## Loop instructions") || !strings.Contains(prompt, "# Plan") {
+		t.Errorf("prompt = %q, want the contract header followed by the plan", prompt)
+	}
+}
+
+// The agent's environment carries GUBIA_ROOT, GUBIA_PLAN and the re-read
+// state's 6 keys, and none of those enter state.env.
+func TestIterationExportsRootPlanAndState(t *testing.T) {
+	state := strings.Replace(defaultState(), "effort_level=low", "effort_level=high", 1)
+	planPath, records := iterationRepo(t, iterationCatalog, state)
+
+	var stderr bytes.Buffer
+	code := Run(RunRequest{PlanPath: planPath, MaxIterations: "1"}, &stderr)
+	if code != 0 {
+		t.Errorf("code = %d, want 0", code)
+	}
+
+	root, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	entries := nulList(t, filepath.Join(records, "1", "env"))
+	got := environment(entries)
+	want := map[string]string{
+		"GUBIA_ROOT":    root,
+		"GUBIA_PLAN":    planPath,
+		"effort_level":  "high",
+		"fallback_list": "default",
+		"model_index":   "0",
+		"thinking":      "true",
+		"memory_max":    "",
+		"loop_max_logs": "20",
+	}
+	for key, value := range want {
+		if got[key] != value {
+			t.Errorf("env[%q] = %q, want %q", key, got[key], value)
+		}
+	}
+
+	stateEnv := readFile(t, ".gubia/state.env")
+	for _, forbidden := range []string{"GUBIA_ROOT", "GUBIA_PLAN"} {
+		if strings.Contains(stateEnv, forbidden) {
+			t.Errorf("state.env contains %q: %q", forbidden, stateEnv)
+		}
+	}
+}
+
+// An agent CLI that is not on the PATH ends the run with exit 2, naming the
+// cause, without rotating.
+func TestIterationLaunchFailure(t *testing.T) {
+	notFound := strings.Replace(iterationCatalog, `argv = ["agent", "{model}", "{effort}"]`,
+		`argv = ["no-such-agent-cli"]`, 1)
+	planPath, _ := iterationRepo(t, notFound, defaultState())
+
+	var stderr bytes.Buffer
+	code := Run(RunRequest{PlanPath: planPath}, &stderr)
+
+	if code != 2 {
+		t.Errorf("code = %d, want 2", code)
+	}
+	if !strings.Contains(stderr.String(), "cannot launch the agent") {
+		t.Errorf("stderr = %q, want it to mention the launch failure", stderr.String())
+	}
+}
+
+// loop_max_logs=1 prunes every earlier log set, keeping only the latest one.
+func TestIterationPrunesLogs(t *testing.T) {
+	state := strings.Replace(defaultState(), "loop_max_logs=20", "loop_max_logs=1", 1)
+	planPath, _ := iterationRepo(t, iterationCatalog, state)
+
+	var stderr bytes.Buffer
+	code := Run(RunRequest{PlanPath: planPath, MaxIterations: "2"}, &stderr)
+
+	if code != 0 {
+		t.Errorf("code = %d, want 0", code)
+	}
+	if exists(".gubia/logs/1.prompt") {
+		t.Error("the first log set was not pruned")
+	}
+	if !exists(".gubia/logs/2.prompt") {
+		t.Error("the second (latest) log set is missing")
+	}
+}
+
+func mustAbs(t *testing.T, path string) string {
+	t.Helper()
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return abs
+}

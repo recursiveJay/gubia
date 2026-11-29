@@ -34,6 +34,9 @@ func TestMain(m *testing.M) {
 	if launch := os.Getenv(engineLaunch); launch != "" {
 		os.Exit(runEngine(launch, os.Getenv(engineDir)))
 	}
+	if planPath := os.Getenv(engineSetupRequest); planPath != "" {
+		os.Exit(runSetupEngine(planPath, os.Getenv(engineDir)))
+	}
 	os.Exit(m.Run())
 }
 

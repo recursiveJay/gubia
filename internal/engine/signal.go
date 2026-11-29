@@ -28,10 +28,7 @@ var ignoredAtStart = map[os.Signal]bool{
 // SIGQUIT, even if the engine was started with them ignored. An ignored SIGHUP
 // reaches it ignored.
 func watchSignals() chan os.Signal {
-	// A handler and not an ignored signal: the agent inherits an ignored signal,
-	// and gets the default one in place of a handler. This one stays for the life
-	// of the process.
-	signal.Notify(discarded, syscall.SIGQUIT)
+	surviveQuit()
 	if ignoredAtStart[syscall.SIGINT] {
 		signal.Notify(discarded, syscall.SIGINT)
 	}
@@ -43,6 +40,14 @@ func watchSignals() chan os.Signal {
 		}
 	}
 	return signals
+}
+
+// surviveQuit keeps SIGQUIT from ending the engine, from the call on and for the
+// life of the process.
+func surviveQuit() {
+	// A handler and not an ignored signal: the agent inherits an ignored signal,
+	// and gets the default one in place of a handler.
+	signal.Notify(discarded, syscall.SIGQUIT)
 }
 
 // stopSignals gives SIGHUP, SIGINT and SIGTERM their previous effect back. A signal that
