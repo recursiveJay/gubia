@@ -16,6 +16,8 @@ The migration in `vault/migration-go/` leaves these out on purpose:
 - Integrity detector, stalled-iteration watchdog and `agent.pid`.
 - Port the helper scripts of the skills to Go, and their bats tests.
 - Parallel agents for some subtasks.
+- Decide whether an empty `memory_max=` in `state.env` should keep disabling the
+  memory limit. Phase 1 keeps the bash behaviour.
 
 ## Done when
 
