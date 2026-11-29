@@ -1,6 +1,6 @@
 ---
 name: bash-vs-go-parity-differences
-description: Where the Go port can diverge from the bash engine without any test or parity note saying so (global umask and locale, signal dispositions, empty versus absent values, unprobed gaps in the launch) and the one deliberate difference (CDPATH); consult before porting a piece of the engine, wiring the run loop or chasing a parity mismatch.
+description: Where the Go port can diverge from the bash engine without any test or parity note saying so (global umask and locale, exported variables, signal dispositions, empty versus absent values, unprobed gaps in the launch, an inherited GUBIA_STATE_ENV) and the one deliberate difference (CDPATH); consult before porting a piece of the engine, wiring a subcommand or the run loop, or chasing a parity mismatch.
 type: pitfall
 ---
 
@@ -23,7 +23,14 @@ function repeats them, so a function ported on its own loses both.
   (`internal/state/state_test.go`, `TestParityStatePermissions`).
 - `Launch.Start` (`internal/engine/launch.go`) sets umask 077 on the engine
   process and leaves it, but adds `LC_ALL=C` only to the agent's environment.
-  Whatever the caller creates before the first launch gets neither.
+  `setupRun` (`internal/engine/setup.go`) sets the umask before `run` creates
+  anything; another entry point has to set its own.
+- A bash function also exports what it reads: `state_read` leaves the six state
+  keys in the environment of the agent. A Go reader that returns a value exports
+  nothing, so the caller does it (`exportState`, `internal/engine/run.go`). The
+  first iteration body passed its tests and gave the agent none of the keys nor
+  `GUBIA_ROOT`/`GUBIA_PLAN`. Assert what the agent sees in its environment
+  (`TestIterationExportsRootPlanAndState`).
 
 ## Signals: the defaults of Go are not those of bash
 
@@ -46,9 +53,9 @@ ignores SIGQUIT: probe a doubtful signal with such a minimal script.
   read the engine's wait status from outside (`internal/engine/signal_test.go`,
   `TestFixAgentDefaultSignals`, `TestSignalIgnoredAtStart`).
 
-SIGQUIT is covered only from the first `Launch.Start` on. Before it, SIGQUIT
-still ends the Go engine: the run loop has to cover its own start.
-`plan/task/07.md` did not mention this when task 06 closed.
+`Launch.Start` covers SIGQUIT only from the first launch on, so `setupRun` calls
+`surviveQuit` before anything else. An entry point that does work before a
+launch, without `setupRun`, still dies on SIGQUIT.
 
 ## Empty and absent are different values
 
@@ -74,6 +81,14 @@ comparison before calling it parity.
 - An engine started with SIGTERM ignored: bash cannot trap it, so it stays
   ignored. `watchSignals` reads the start disposition of SIGHUP and SIGINT only
   and relays SIGTERM always.
+
+## Open gap in the run: an inherited `GUBIA_STATE_ENV`
+
+The bash `run` reads and writes `$GUBIA_STATE_ENV` when it is inherited
+(`gubia:34`). `runSetup.statePath` (`internal/engine/run.go`) always uses
+`.gubia/state.env` under the project root, and `ref/parity.md` says that
+`GUBIA_STATE_ENV` still overrides. Settle it in the dispatch of the
+subcommands; remove this section once it is settled.
 
 ## Deliberate difference: `CDPATH`
 

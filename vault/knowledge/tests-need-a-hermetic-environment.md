@@ -95,6 +95,12 @@ test can launch the real one.
   the `PATH` of the test process and finds the real one in `/usr/bin`. A test
   that calls it, directly or through the engine, puts a stub first or trims the
   `PATH` for the detection (`internal/engine/memory_test.go`).
+- An empty `memory_max` keeps the agent unwrapped but does not make the test
+  hermetic: `DetectSystemdRun` (`internal/engine/memory.go`) warns on stderr
+  whenever the command is missing. A test that keeps `/usr/bin:/bin` on the
+  `PATH` and compares the whole stderr (`TestRotation`,
+  `internal/engine/rotation_test.go`) passes only on a host that has
+  `systemd-run`.
 
 ## Common rule
 

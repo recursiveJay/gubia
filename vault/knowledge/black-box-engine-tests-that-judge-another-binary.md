@@ -1,6 +1,6 @@
 ---
 name: black-box-engine-tests-that-judge-another-binary
-description: "How to write and prove a bats test that only runs $GUBIA_BIN, so that it can judge a second engine, and which parts of the suite cannot do that; also the general rule of pairing any verification gate with a negative-proof test. Consult before adding an engine test, trusting the suite against another binary, or adding a new lint/CI gate."
+description: "How to write and prove a bats test that only runs $GUBIA_BIN, so that it can judge a second engine, and which parts of the suite cannot do that; also the general rule of pairing any verification gate, or any single behaviour test, with a negative proof. Consult before adding an engine test, trusting the suite against another binary, or adding a new lint/CI gate."
 type: methodology
 ---
 
@@ -73,6 +73,13 @@ assert it now fails, naming the defect in its output.
 
 Without this, a gate can silently stop checking anything (a wrong path, a
 swallowed exit code) while every reported run still shows green.
+
+The same holds for one test of a behaviour: see it fail with the behaviour
+removed, in a temporary copy of the tree. An exit code is often shared by several
+causes. A Go case of `TestFixPreparationFailure`
+(`internal/engine/fix_test.go`, the model that is not defined) still passed
+without its behaviour until it also asserted the last line of stderr. Assert
+what names the cause, not only the code.
 
 ## What the suite does not judge
 
