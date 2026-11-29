@@ -8,6 +8,8 @@
 # Environment:
 #   FAKE_CLI_RECORD_DIR  required; created if missing.
 #   FAKE_CLI_EXIT_CODE   exit code of the invocation; default 0.
+#   FAKE_CLI_STDOUT      text printed to stdout, without a newline; default none.
+#   FAKE_CLI_STDERR      the same for stderr.
 #
 # Each invocation takes the first free directory `$FAKE_CLI_RECORD_DIR/<n>`
 # (n = 1, 2, ...) and writes there:
@@ -71,5 +73,8 @@ if [ -t 0 ]; then
 else
   cat >"$out/stdin"
 fi
+
+printf '%s' "${FAKE_CLI_STDOUT:-}"
+printf '%s' "${FAKE_CLI_STDERR:-}" >&2
 
 exit "${FAKE_CLI_EXIT_CODE:-0}"

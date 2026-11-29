@@ -204,19 +204,19 @@ user's Ctrl-C.
 ## Process management
 
 `setsid` + closed stdin (or prompt file) + stdout/stderr to separate files
-under `.gubia/logs/<log_seq>.{prompt,out,err,console}` (`gubia:1417`
+under `.gubia/logs/<log_seq>.{prompt,out,err,console}` (`gubia:1418`
 `invoke_agent`), where `<log_seq>` is the monotonic log sequence number
 described under "Log rotation".
 On finishing (or aborting), the **process group** is killed, not the
-process (`gubia:1211` `invoke_kill_group`): the agent's CLI spawns
+process (`gubia:1218` `invoke_kill_group`): the agent's CLI spawns
 subprocesses (MCP servers, `git`) that outlive the parent and would keep
 writing to the plan files during the next iteration. Shutdown is
 `kill -TERM -<PGID>`, a short wait (5 s polling `kill -0`), `kill -KILL
 -<PGID>` only if the group is still alive. With `setsid` and no
 intermediate process, PID == PGID of the child.
 
-**Memory limit** (`gubia:1101` `invoke_prepare`): with `systemd-run`
-detected by `require_tools` (`gubia:1037`) and a configured `memory_max`,
+**Memory limit** (`gubia:1109` `invoke_prepare`): with `systemd-run`
+detected by `require_tools` (`gubia:1045`) and a configured `memory_max`,
 the invocation is wrapped with `systemd-run --user --scope -q -p
 MemoryMax=<value>`. The `-q` silences systemd-run's banner so it doesn't
 pollute the agent's `.err`. The order is `setsid systemd-run … --
@@ -228,7 +228,7 @@ addresses without touching them and die with SIGSEGV instead of OOM, and
 that SIGSEGV would arrive as exit ≠ 0 and rotate model over a badly-set
 limit.
 
-**Traps** (`gubia:1302` `invoke_trap_int`, `gubia:1355` `invoke_trap_exit`):
+**Traps** (`gubia:1309` `invoke_trap_int`, `gubia:1362` `invoke_trap_exit`):
 the SIGINT trap re-raises the signal (`trap - INT; kill -INT "$$"`)
 instead of `exit 130`, so the parent can distinguish "killed by
 interruption". The EXIT trap captures `$?` on its first line, closes the
@@ -245,7 +245,7 @@ hung agent blocks the loop with the `flock` held until a human steps in.
 
 ### Concurrency
 
-`flock` per plan (`gubia:614` `run_acquire_lock`): `exec 9>".gubia/<slug>.lock";
+`flock` per plan (`gubia:616` `run_acquire_lock`): `exec 9>".gubia/<slug>.lock";
 flock -n 9 || exit 1`, where `<slug>` is the plan's path relative to the
 root with `/`→`-` (`plan/plan.md` → `plan-plan.md`). The lock is **per
 plan**, not per repo. No lock on `state.env`: it's per-repo state, writes
