@@ -52,8 +52,7 @@ func (s *runSetup) statePath() string {
 }
 
 // loop runs the iterations of the run, in the order of the bash engine's
-// cmd_run: stop check, state reread, invocation, log pruning. Model rotation
-// is not decided here yet (a later subtask of this task).
+// cmd_run: stop check, state reread, invocation, log pruning, model rotation.
 func (s *runSetup) loop(stderr io.Writer) int {
 	for iter := int64(1); iter <= s.maxIterations; iter++ {
 		if s.plan.StopRequested() {
@@ -69,15 +68,19 @@ func (s *runSetup) loop(stderr io.Writer) int {
 			fmt.Fprintln(stderr, err)
 			return 2
 		}
+		s.streak.observe(st.EffortLevel)
 		exportState(st)
 		s.logSeq++
-		_, exitCode, abort := s.runIteration(st, s.logSeq, stderr)
+		rc, exitCode, abort := s.runIteration(st, s.logSeq, stderr)
 		if abort {
 			return exitCode
 		}
 		// Validated by state.Validate: an integer >= 1.
 		loopMaxLogs, _ := strconv.Atoi(st.LoopMaxLogs)
 		pruneLogs(s.logsDir, loopMaxLogs)
+		if exitCode, abort := s.decideRotation(st, rc, stderr); abort {
+			return exitCode
+		}
 	}
 	fmt.Fprintf(stderr, "gubia: run: max_iterations reached (%d): stopping without a stop file (the plan may still have work left)\n",
 		s.maxIterations)

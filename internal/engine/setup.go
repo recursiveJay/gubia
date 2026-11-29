@@ -50,6 +50,8 @@ type runSetup struct {
 	logsDir       string
 	// logSeq is the highest sequence number of the log sets on disk.
 	logSeq int64
+	// streak starts empty: a restarted engine has no failures behind it.
+	streak streak
 }
 
 // setupRun checks the request and prepares the first iteration, in the order of
