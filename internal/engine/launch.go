@@ -3,6 +3,7 @@
 package engine
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -11,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+	"time"
 
 	"gubia/internal/catalog"
 )
@@ -28,6 +30,14 @@ type Launch struct {
 	// ConsolePath is the file that the agent of output mode "file" writes. The
 	// invocation already names it.
 	ConsolePath string
+	// SystemdRun is the result of DetectSystemdRun.
+	SystemdRun bool
+	// MemoryMax is the memory limit of the agent, as `systemd-run` takes it in
+	// `MemoryMax=`. Empty means no limit.
+	MemoryMax string
+	// TermGrace is the time that the group of the agent has to end after SIGTERM,
+	// before SIGKILL. Zero means 5 s; only tests set it.
+	TermGrace time.Duration
 }
 
 // LaunchError reports an agent that could not run: the launch failed, or it
@@ -47,15 +57,15 @@ func (e *LaunchError) Unwrap() error { return e.err }
 // group id is its pid, and does not wait for it. The agent inherits the
 // environment of the engine with `LC_ALL=C` and then the pairs of the catalog,
 // which win. Its stdin is the prompt file or `/dev/null`, never the stdin of the
-// engine.
+// engine. With a memory limit the agent starts through `systemd-run`.
 //
 // Start sets the umask of the engine process to 077 and leaves it so: the agent
 // inherits it. Every error is a *LaunchError.
 func (l Launch) Start() (*exec.Cmd, error) {
-	argv := l.Invocation.Argv
-	if len(argv) == 0 {
+	if len(l.Invocation.Argv) == 0 {
 		return nil, &LaunchError{msg: "gubia: run: cannot launch the agent: empty argv"}
 	}
+	argv := l.command()
 	syscall.Umask(0o077)
 
 	env := append(os.Environ(), "LC_ALL=C")
@@ -118,7 +128,14 @@ func (l Launch) Start() (*exec.Cmd, error) {
 // In output mode "file" the console file then replaces the stdout file, which
 // stays empty if the agent wrote no console file. A failure to copy it is only
 // reported on warnings, as in the bash engine: the exit code still counts.
+//
+// Whatever the result, Wait returns after it has shut down the process group of
+// the agent, so that no process that the agent leaves behind writes during the
+// next iteration.
 func (l Launch) Wait(cmd *exec.Cmd, warnings io.Writer) (int, error) {
+	// The agent leads its group: the group id is its pid.
+	defer killGroup(cmd.Process.Pid, cmp.Or(l.TermGrace, defaultTermGrace))
+
 	var exit *exec.ExitError
 	if err := cmd.Wait(); err != nil && !errors.As(err, &exit) {
 		return 0, fmt.Errorf("gubia: run: cannot wait for the agent: %w", err)

@@ -1,0 +1,138 @@
+package engine
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+// systemdRunStub records its argv, NUL-terminated, in the file that
+// `FAKE_SYSTEMD_RUN_ARGV` names and then execs what follows `--`.
+const systemdRunStub = `#!/bin/sh
+printf '%s\0' "$@" >"$FAKE_SYSTEMD_RUN_ARGV"
+while [ "$#" -gt 0 ]; do
+  if [ "$1" = -- ]; then
+    shift
+    exec "$@"
+  fi
+  shift
+done
+exit 99
+`
+
+// stubSystemdRun puts the stub ahead of the real `systemd-run` on the PATH and
+// returns the file that receives its argv.
+func stubSystemdRun(t *testing.T, f *fixture) string {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(f.bin, "systemd-run"), []byte(systemdRunStub), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	argv := filepath.Join(t.TempDir(), "argv")
+	t.Setenv("FAKE_SYSTEMD_RUN_ARGV", argv)
+	return argv
+}
+
+func TestMemoryLimit(t *testing.T) {
+	const warning = "gubia: run: systemd-run not available in PATH: " +
+		"the iteration will run without a memory limit (memory_max="
+	cases := []struct {
+		name      string
+		present   bool
+		memoryMax string
+		// wantWrapper is the argv that `systemd-run` gets before the one of the
+		// agent; nil means that it is not called.
+		wantWrapper []string
+		wantWarning string
+	}{
+		{
+			name:      "present",
+			present:   true,
+			memoryMax: "1536M",
+			wantWrapper: []string{
+				"--user", "--scope", "-q", "-p", "MemoryMax=1536M", "--",
+			},
+		},
+		{
+			name:    "present and empty memory_max",
+			present: true,
+		},
+		{
+			name:        "absent",
+			memoryMax:   "8G",
+			wantWarning: warning + "8G ignored)\n",
+		},
+		{
+			name:        "absent and empty memory_max",
+			wantWarning: warning + " ignored)\n",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFixture(t)
+			var wrapperArgv string
+			if tc.present {
+				wrapperArgv = stubSystemdRun(t, &f)
+			}
+			f.launch.Invocation.Argv = []string{"agent", "", "two words", "--"}
+			f.launch.MemoryMax = tc.memoryMax
+
+			var warnings bytes.Buffer
+			t.Run("detection", func(t *testing.T) {
+				if !tc.present {
+					// A PATH with no `systemd-run` at all.
+					t.Setenv("PATH", f.bin)
+				}
+				f.launch.SystemdRun = DetectSystemdRun(tc.memoryMax, &warnings)
+			})
+			if f.launch.SystemdRun != tc.present {
+				t.Errorf("detected = %t, want %t", f.launch.SystemdRun, tc.present)
+			}
+			if got := warnings.String(); got != tc.wantWarning {
+				t.Errorf("warnings = %q, want %q", got, tc.wantWarning)
+			}
+			if !tc.present {
+				// A `systemd-run` that shows up after the detection stays unused.
+				wrapperArgv = stubSystemdRun(t, &f)
+			}
+
+			cmd, err := f.launch.Start()
+			if err != nil {
+				t.Fatal(err)
+			}
+			pid := strconv.Itoa(cmd.Process.Pid)
+			code, err := f.launch.Wait(cmd, &warnings)
+			if err != nil || code != 0 {
+				t.Fatalf("code = %d, error = %v; stderr: %s", code, err, readFile(t, f.launch.StderrPath))
+			}
+
+			if tc.wantWrapper == nil {
+				if _, err := os.Stat(wrapperArgv); !os.IsNotExist(err) {
+					t.Errorf("systemd-run ran: stat %s: %v", wrapperArgv, err)
+				}
+			} else {
+				want := slices.Concat(tc.wantWrapper, f.launch.Invocation.Argv)
+				if got := nulList(t, wrapperArgv); !slices.Equal(got, want) {
+					t.Errorf("systemd-run argv = %q, want %q", got, want)
+				}
+			}
+			if got, want := nulList(t, filepath.Join(f.record, "argv")), f.launch.Invocation.Argv[1:]; !slices.Equal(got, want) {
+				t.Errorf("agent argv = %q, want %q", got, want)
+			}
+			for _, id := range []string{"pid", "pgid", "sid"} {
+				if got := strings.TrimSpace(readFile(t, filepath.Join(f.record, id))); got != pid {
+					t.Errorf("%s = %s, want %s: the agent leads its own session", id, got, pid)
+				}
+			}
+			if got := readFile(t, filepath.Join(f.record, "stdin")); got != promptBytes {
+				t.Errorf("stdin = %q, want %q", got, promptBytes)
+			}
+			if got := readFile(t, f.launch.StderrPath); got != "agent stderr" {
+				t.Errorf("stderr file = %q", got)
+			}
+		})
+	}
+}
