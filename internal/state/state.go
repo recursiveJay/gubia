@@ -27,6 +27,10 @@ type State struct {
 	Thinking     string
 	MemoryMax    string
 	LoopMaxLogs  string
+	// MemoryMaxEmpty reports a memory_max line with an empty value, which
+	// means no memory limit. It is false when the file has no such line, so
+	// that Validate can tell both cases apart.
+	MemoryMaxEmpty bool
 }
 
 // Defaults is the content Ensure writes for a missing state.env, matching the
@@ -41,17 +45,18 @@ func Defaults() string {
 }
 
 // Ensure creates path with the defaults when it does not exist yet. It never
-// touches an existing file.
+// touches an existing file. Missing directories get mode 0700 and the file mode
+// 0600, as under the bash engine's `umask 077`.
 func Ensure(path string) error {
 	if _, err := os.Stat(path); err == nil {
 		return nil
 	} else if !os.IsNotExist(err) {
 		return fmt.Errorf("cannot stat %s: %w", path, err)
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return fmt.Errorf("cannot create %s: %w", filepath.Dir(path), err)
 	}
-	if err := os.WriteFile(path, []byte(Defaults()), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte(Defaults()), 0o600); err != nil {
 		return fmt.Errorf("cannot write %s: %w", path, err)
 	}
 	return nil
@@ -93,13 +98,15 @@ func Read(path string) (State, error) {
 			values[key] = value
 		}
 	}
+	memoryMax, hasMemoryMax := values["memory_max"]
 	return State{
-		EffortLevel:  values["effort_level"],
-		FallbackList: values["fallback_list"],
-		ModelIndex:   values["model_index"],
-		Thinking:     values["thinking"],
-		MemoryMax:    values["memory_max"],
-		LoopMaxLogs:  values["loop_max_logs"],
+		EffortLevel:    values["effort_level"],
+		FallbackList:   values["fallback_list"],
+		ModelIndex:     values["model_index"],
+		Thinking:       values["thinking"],
+		MemoryMax:      memoryMax,
+		LoopMaxLogs:    values["loop_max_logs"],
+		MemoryMaxEmpty: hasMemoryMax && memoryMax == "",
 	}, nil
 }
 
@@ -132,7 +139,9 @@ func die(path, key, value, expected string) error {
 // Two fixes over the bash engine (vault/migration-go/ref/parity.md):
 //   - `state_read` starts every value empty on each re-read (Read already
 //     does this: a key absent from the file reads as ""), and any of the
-//     six keys being empty is invalid here, named in Keys order. The bash
+//     six keys being absent is invalid here, named in Keys order. An empty
+//     value is invalid too, except for memory_max, where an empty line is
+//     valid and means no memory limit, as in the bash engine. The bash
 //     engine only validates presence implicitly through the 3 keys it
 //     range-checks, silently keeping a stale value for the other 3.
 //   - `loop_max_logs` must be an integer >= 1: the bash engine never
@@ -149,7 +158,7 @@ func Validate(path string, s State) error {
 		"loop_max_logs": s.LoopMaxLogs,
 	}
 	for _, key := range Keys {
-		if values[key] == "" {
+		if values[key] == "" && !(key == "memory_max" && s.MemoryMaxEmpty) {
 			return dieMissing(path, key)
 		}
 	}

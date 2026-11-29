@@ -29,6 +29,8 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
+	"syscall"
 	"testing"
 
 	"gubia/internal/testenv"
@@ -277,32 +279,93 @@ func TestValidateRanges(t *testing.T) {
 }
 
 // TestFixMissingStateKey covers the parity fix: each read starts empty, and
-// any of the six keys missing (read as "") is exit 2 naming that key, instead
-// of bash's bug of silently keeping the previous or environment value.
+// any of the six keys without a line in the file is exit 2 naming that key,
+// instead of bash's bug of silently keeping the previous or environment value.
+// An empty value is the same error for every key but memory_max, whose empty
+// line is valid.
 func TestFixMissingStateKey(t *testing.T) {
 	testenv.Clear(t)
 	for _, key := range Keys {
-		t.Run(key, func(t *testing.T) {
-			s := validDefaults()
-			switch key {
-			case "effort_level":
-				s.EffortLevel = ""
-			case "fallback_list":
-				s.FallbackList = ""
-			case "model_index":
-				s.ModelIndex = ""
-			case "thinking":
-				s.Thinking = ""
-			case "memory_max":
-				s.MemoryMax = ""
-			case "loop_max_logs":
-				s.LoopMaxLogs = ""
+		for _, variant := range []string{"absent line", "empty value"} {
+			if key == "memory_max" && variant == "empty value" {
+				continue
 			}
-			err := Validate("state.env", s)
-			if err == nil {
-				t.Fatal("Validate: want error, got nil")
+			t.Run(key+"/"+variant, func(t *testing.T) {
+				var content strings.Builder
+				for _, line := range strings.SplitAfter(Defaults(), "\n") {
+					if !strings.HasPrefix(line, key+"=") {
+						content.WriteString(line)
+					} else if variant == "empty value" {
+						content.WriteString(key + "=\n")
+					}
+				}
+				path := filepath.Join(t.TempDir(), "state.env")
+				if err := os.WriteFile(path, []byte(content.String()), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				s, err := Read(path)
+				if err != nil {
+					t.Fatalf("Read: %v", err)
+				}
+				err = Validate(path, s)
+				if err == nil {
+					t.Fatal("Validate: want error, got nil")
+				}
+				want := "gubia: " + path + ": missing key: " + key + " (corrupt file)"
+				if err.Error() != want {
+					t.Errorf("Validate() error = %q, want %q", err.Error(), want)
+				}
+			})
+		}
+	}
+}
+
+// TestFixLoopMaxLogs covers the parity fix: loop_max_logs must be an integer
+// >= 1, instead of bash's bug of crashing with exit 1 on a non-numeric value
+// and silently deleting every log on "0".
+// TestParityEmptyMemoryMax covers parity with the bash engine on memory_max:
+// an empty value is valid and means no memory limit, while a file without the
+// line is still a corrupt file.
+func TestParityEmptyMemoryMax(t *testing.T) {
+	testenv.Clear(t)
+	t.Setenv("HOME", t.TempDir())
+	cases := []struct {
+		name    string
+		line    string
+		missing bool
+	}{
+		{name: "empty value", line: "memory_max=\n"},
+		{name: "empty double quotes", line: `memory_max=""` + "\n"},
+		{name: "empty single quotes", line: "memory_max=''\n"},
+		{name: "absent line", line: "", missing: true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			content := strings.Replace(Defaults(), "memory_max=8G\n", c.line, 1)
+			path := filepath.Join(t.TempDir(), "state.env")
+			if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+				t.Fatal(err)
 			}
-			want := "gubia: state.env: missing key: " + key + " (corrupt file)"
+			s, err := Read(path)
+			if err != nil {
+				t.Fatalf("Read: %v", err)
+			}
+			if s.MemoryMax != "" {
+				t.Errorf("MemoryMax = %q, want empty", s.MemoryMax)
+			}
+			err = Validate(path, s)
+			if !c.missing {
+				if err != nil {
+					t.Errorf("Validate: %v, want nil", err)
+				}
+				return
+			}
+			// ValidationError is the class the caller maps to exit 2.
+			var invalid *ValidationError
+			if !errors.As(err, &invalid) {
+				t.Fatalf("Validate() error = %v, want a *ValidationError", err)
+			}
+			want := "gubia: " + path + ": missing key: memory_max (corrupt file)"
 			if err.Error() != want {
 				t.Errorf("Validate() error = %q, want %q", err.Error(), want)
 			}
@@ -310,9 +373,40 @@ func TestFixMissingStateKey(t *testing.T) {
 	}
 }
 
-// TestFixLoopMaxLogs covers the parity fix: loop_max_logs must be an integer
-// >= 1, instead of bash's bug of crashing with exit 1 on a non-numeric value
-// and silently deleting every log on "0".
+// TestParityStatePermissions covers parity with the bash engine's `umask 077`:
+// the directory and the file Ensure creates are private to the owner, also
+// when the caller's umask would let others read them.
+func TestParityStatePermissions(t *testing.T) {
+	testenv.Clear(t)
+	t.Setenv("HOME", t.TempDir())
+	// The umask belongs to the process: this test cannot be parallel, which
+	// testenv.Clear already enforces.
+	previous := syscall.Umask(0o022)
+	t.Cleanup(func() { syscall.Umask(previous) })
+
+	dir := filepath.Join(t.TempDir(), ".gubia")
+	path := filepath.Join(dir, "state.env")
+	if err := Ensure(path); err != nil {
+		t.Fatalf("Ensure: %v", err)
+	}
+
+	for _, c := range []struct {
+		path string
+		want os.FileMode
+	}{
+		{path: dir, want: 0o700},
+		{path: path, want: 0o600},
+	} {
+		info, err := os.Stat(c.path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := info.Mode().Perm(); got != c.want {
+			t.Errorf("%s: mode = %04o, want %04o", c.path, got, c.want)
+		}
+	}
+}
+
 func TestFixLoopMaxLogs(t *testing.T) {
 	testenv.Clear(t)
 	cases := []string{"0", "-1", "abc", ""}

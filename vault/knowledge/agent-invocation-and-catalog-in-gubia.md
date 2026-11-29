@@ -29,7 +29,7 @@ after.
 
 ## Dispatch by real arity, without a common signature
 
-`invoke_prepare` (`gubia:1086-1134`) dispatches each real agent by function
+`invoke_prepare` (`gubia:1109-1188`) dispatches each real agent by function
 NAME with its literal arity, without unifying signatures: `agent_codex
 <model> <effort> <thinking> <console_output>` (4), `agent_claude <model>
 <effort> <thinking>` (3), `agent_omp <model> <effort> <thinking>
@@ -40,7 +40,7 @@ distinct arity contracts. Adding an agent to the catalog = adding a `case`
 with its real arity, never inventing a common interface.
 
 The per-file prompt (`GUBIA_PROMPT_MODE=file`) already lives in
-`.gubia/logs/<log_seq>.prompt` (`gubia:1116`; `<log_seq>` is the
+`.gubia/logs/<log_seq>.prompt` (`gubia:1118`; `<log_seq>` is the
 monotonic sequence number, not the per-run `iter`); it is passed to the agent's function as a
 positional argument, and it is the function itself that wires it into
 `GUBIA_ARGV` with its flag (`-p "@$prompt_file"` in omp, `--prompt-file`
@@ -51,7 +51,7 @@ that wire their own flag.
 The output of an agent with `GUBIA_OUTPUT_MODE=file` (codex) is the
 `console_output` file that the function itself received as an argument, not
 the process's stdout. `invoke_agent` normalizes it to `.out` after the
-`wait` (`gubia:1456-1465`): it copies `console_output` to
+`wait` (`gubia:1477-1487`): it copies `console_output` to
 `invoke_stdout_path`, so the rotation consumer reads a single uniform
 observation without branching by origin. If the agent dies before
 materializing the file, `.out` stays empty and the agent's real rc is
@@ -65,9 +65,9 @@ Consequence for tests: a stub that impersonates a REAL agent (`agent_omp`,
 generic three-argument signature use `agent_fake` or `agent_probe`, which
 fall into the `*)` of the `case`.
 
-Evidence: `gubia:1086-1134` (dispatch by arity), `gubia:1456-1465`
-(`console_output`→`.out` normalization), `config/agents.sh:160-184` and
-`:191-210` (omp/devin wire their `prompt_file`),
+Evidence: `gubia:1109-1188` (dispatch by arity), `gubia:1477-1487`
+(`console_output`→`.out` normalization), `config/agents.sh:157-180` and
+`:186-207` (omp/devin wire their `prompt_file`),
 `tests/invoke_prepare_real_agents.bats` (arity per agent and capture from
 `console_output`), `tests/invoke_agent_launch.bats` (stubs `agent_omp` at 4
 args, `agent_fake` at 3).
@@ -76,11 +76,11 @@ args, `agent_fake` at 3).
 
 The circular rotation of `model_index` (`state_rotate_model_index`) only
 moves the index; the **selection** of the agent that runs each iteration is
-materialized by `run_resolve_agent` (`gubia:835-862`): given `effort_level`
+materialized by `run_resolve_agent` (`gubia:856-884`): given `effort_level`
 and `model_index`, it reads the entry `GUBIA_FALLBACK_<level>[$index]`,
 resolves it against `GUBIA_MODELS`, and returns the pair
 `(agent_<name>, model)` in `run_resolved_agent_fn`/`run_resolved_model`.
-`run_invoke_iteration` calls it before `invoke_agent` (`gubia:908-918`), so
+`run_invoke_iteration` calls it before `invoke_agent` (`gubia:931-941`), so
 the index the rotation left points to the real CLI that runs the next
 round.
 
@@ -97,7 +97,7 @@ not this one's: a badly indexed list is repaired; a catalog without the
 function or the model is a configuration failure that makes no sense to
 rotate.
 
-Evidence: `gubia:835-862` (`run_resolve_agent`), `gubia:908-918`
+Evidence: `gubia:856-884` (`run_resolve_agent`), `gubia:931-941`
 (`run_invoke_iteration`), `tests/run_resolve_agent.bats` (valid input →
 function+model; broken catalog → exit 2),
 `tests/gubia_run_resolves_real_agent.bats` (one iteration invokes the real
