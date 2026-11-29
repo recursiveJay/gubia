@@ -1,6 +1,6 @@
 ---
 name: black-box-engine-tests-that-judge-another-binary
-description: "How to write and prove a bats test that only runs $GUBIA_BIN, so that it can judge a second engine, and which parts of the suite cannot do that; also the general rule of pairing any verification gate, or any single behaviour test, with a negative proof. Consult before adding an engine test, trusting the suite against another binary, or adding a new lint/CI gate."
+description: "How to write and prove a bats test that only runs $GUBIA_BIN, so that it can judge a second engine, and which parts of the suite cannot do that; also the general rule of pairing any verification gate, or any single behaviour test, with a negative proof. Includes the negated bats assertion that cannot fail. Consult before adding an engine test, trusting the suite against another binary, or adding a new lint/CI gate."
 type: methodology
 ---
 
@@ -80,6 +80,20 @@ causes. A Go case of `TestFixPreparationFailure`
 (`internal/engine/fix_test.go`, the model that is not defined) still passed
 without its behaviour until it also asserted the last line of stderr. Assert
 what names the cause, not only the code.
+
+### A negated assertion that cannot fail
+
+In bats, a command that starts with `!` fails a test only when it is the last
+command of the test: bash does not apply `errexit` to a negated command. With
+Bats 1.14.0, a test made of `! true` followed by `true` passes. The assertion
+looks present, the suite is green, and the forbidden behaviour goes unnoticed.
+
+Assert an absence with a form that can fail: `run <command>` and then a check of
+`$status`, or `[[ "$output" != *'text'* ]]` (`tests/go_binary_drain.bats`).
+When you convert or copy a test, list the candidates with
+`grep -nE '^\s*! ' tests/*.bats` and read which ones are not the last command.
+`tests/gubia_run_fixture_drain.bats` holds two such inert assertions (the
+`! grep` of "max_iterations reached" and the one of pending `- [ ]` items).
 
 ## What the suite does not judge
 

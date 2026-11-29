@@ -1,6 +1,6 @@
 ---
 name: bash-vs-go-parity-differences
-description: Where the Go port can diverge from the bash engine without any test or parity note saying so (global umask and locale, exported variables, signal dispositions, empty versus absent values, unprobed gaps in the launch) and the one deliberate difference (CDPATH); consult before porting a piece of the engine, wiring a subcommand or the run loop, or chasing a parity mismatch.
+description: Where the Go port can diverge from the bash engine without any test or parity note saying so (global umask and locale, exported variables, signal dispositions, empty versus absent values, unprobed gaps in the launch, state file edge cases) and the deliberate differences (CDPATH, catalog loaded before the lock); consult before porting a piece of the engine, wiring a subcommand or the run loop, or chasing a parity mismatch.
 type: pitfall
 ---
 
@@ -68,6 +68,34 @@ Symptom of both sections: the Go tests pass and the port still differs. The
 first `internal/state` package rejected an empty `memory_max` and created files
 with modes 0755/0644 (fixed in commit `4c26c80`).
 
+## Open gaps in the state file and the skill check
+
+None is among the fixes in `ref/parity.md`. Classify them in the differential
+comparison before calling it parity.
+
+Probed with `effort set` and `config validate`, bash `gubia` against the binary
+of commit `d033423`. The first two come from the write: `state_set` uses
+`sed -i`, which replaces the file, and `state.Write` rewrites it in place with
+`os.WriteFile`.
+
+- A `state.env` that is a symlink: bash replaces the link with a regular file
+  and leaves the target unchanged. Go writes through the link and keeps it.
+- A `state.env` with mode 0400: bash writes it and exits 0. Go exits 1 with
+  `cannot write` and leaves it unchanged.
+- A `state.env` with mode 000: both exit 1, with different text. Bash prints the
+  `Permission denied` of the shell, Go prints `cannot read`.
+
+Found by reading, not probed:
+
+- `ValidateConfig` (`internal/catalog/validate.go`) builds each skill path with
+  `filepath.Join`, which resolves `..` by its text and drops repeated slashes.
+  `resolveStatePath` (`cmd/gubia/main.go`) concatenates for that reason: after a
+  symbolic link, a textual `..` names another file. Do not use `filepath.Join`
+  on a path that the user gives when bash concatenates it.
+- `config validate` words its catalog failures differently (`cannot be loaded`
+  and a second line with the cause, where bash says `cannot be sourced`).
+  Replacing paths and catalog file names does not make the two outputs equal.
+
 ## Open gaps in the launch (found by reading, not probed)
 
 Neither is among the fixes in `ref/parity.md`. Check them in the differential
@@ -82,7 +110,7 @@ comparison before calling it parity.
   ignored. `watchSignals` reads the start disposition of SIGHUP and SIGINT only
   and relays SIGTERM always.
 
-## Deliberate difference: `CDPATH`
+## Deliberate differences
 
 The bash engine resolves a relative plan directory with `cd`, which honours an
 exported `CDPATH`: a matching directory under one of its entries can win over
@@ -91,3 +119,8 @@ the one under the current directory, and the run ends in exit 2.
 the fixes in `ref/parity.md`; the phase brief records it
 (`vault/migration-go/01-port.md:81-83`). If a differential test shows a
 plan-resolution mismatch, check first whether `CDPATH` is exported there.
+
+The second one is the order of the startup: the Go engine loads `agents.toml`
+before the lock, so a catalog with invalid content creates no lock file and wins
+over a busy lock. Exit 2 in both. The phase brief records it too
+(`vault/migration-go/01-port.md`, "Open points").

@@ -1,6 +1,6 @@
 ---
 name: tests-need-a-hermetic-environment
-description: "Ways to contaminate a test with the developer's real environment (untrimmed PATH, real $HOME, an ambient GUBIA_AGENTS_SH, tools in /usr/bin such as systemd-run) that break assertions or pollute the machine; all require isolating the environment before running, not relying on PATH order."
+description: "Ways to contaminate a test with the developer's real environment (untrimmed PATH, real $HOME, an ambient GUBIA_AGENTS_SH, tools in /usr/bin such as systemd-run, a go build that writes for the user) that break assertions or pollute the machine; all require isolating the environment before running, not relying on PATH order."
 type: pitfall
 ---
 
@@ -101,6 +101,22 @@ test can launch the real one.
   `PATH` and compares the whole stderr (`TestRotation`,
   `internal/engine/rotation_test.go`) passes only on a host that has
   `systemd-run`.
+
+## Building the engine inside a test
+
+`go build` writes for the user (caches, telemetry) wherever `HOME` and
+`XDG_CONFIG_HOME` point. A test or a probe that builds the binary isolates the
+build as well as the run. `build_engine` in `tests/go_binary_drain.bats` is the
+model:
+
+- temporary `HOME`, `XDG_CONFIG_HOME` and `XDG_CACHE_HOME`;
+- `GOCACHE` and `GOMODCACHE` resolved with `go env` and passed by name, so that
+  the build does not start from empty caches;
+- `GOENV` set to the user's `go env -w` file, which the temporary
+  `XDG_CONFIG_HOME` would otherwise hide;
+- `GOTOOLCHAIN=local`;
+- telemetry off (`off` in `$XDG_CONFIG_HOME/go/telemetry/mode`), so that no Go
+  process writes into the temporary directories after the build.
 
 ## Common rule
 

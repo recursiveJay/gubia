@@ -24,9 +24,12 @@ CLI `fake-cli.sh` + its own `config/agents.sh`. Consolidated pattern:
    the turn that WOULD create the stop file creates it and it is checked
    when opening the next one (`gubia_run_fixture_drain.bats:112-119`).
 4. Discriminate the TWO possible exit 0s of `gubia run` — stop file created
-   vs `max_iterations reached` — with a grep of "stop file present" and a
-   negated grep of "max_iterations reached", with an external `timeout 60`
-   as a belt (`gubia_run_fixture_drain.bats:89-97`).
+   vs `max_iterations reached` — asserting that the output holds "stop file
+   present" and not "max_iterations reached", with an external `timeout 60` as
+   a belt. Write the absence as `[[ "$output" != *'max_iterations reached'* ]]`
+   (`tests/go_binary_drain.bats`): a `! grep` that is not the last command of a
+   test cannot fail it
+   ([[black-box-engine-tests-that-judge-another-binary]]).
 5. The judge can run the fake CLI from the real repo root without
    `GUBIA_ROOT`/`GUBIA_FIXTURE_LOG` and leave untracked artifacts
    (`.fixture-log/`); they are gitignored for the next checkpoints
@@ -34,6 +37,19 @@ CLI `fake-cli.sh` + its own `config/agents.sh`. Consolidated pattern:
 
 Never run tests against the repo's own `plan/plan.md`, which is being
 drained by the loop in progress (`tests/fixtures/repo-minimal/README.md:9-12`).
+
+## Draining the fixture with the Go binary
+
+The fixture ships a `config/agents.sh` and no TOML catalog.
+`tests/go_binary_drain.bats` leaves the fixture as it is and prepares the copy:
+
+- it writes `config/agents.toml` into the copy, with `fake-cli.sh` as the only
+  agent;
+- it installs the `gubia` and `judge` skills under the temporary `HOME`, in the
+  `skills_dir` of that agent, so that `config validate` passes;
+- it keeps the default state and puts a `systemd-run` stub on the `PATH`. An
+  empty `memory_max` is not a way out: `run` accepts it, but `config validate`
+  rejects it in both engines.
 
 ## Targeting another engine binary
 
