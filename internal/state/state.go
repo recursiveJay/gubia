@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -85,22 +86,9 @@ func stripQuotes(value string) string {
 // from value, a complete pair of quotes around the value is stripped, and the
 // last duplicate of a key wins. An unterminated last line is still read.
 func Read(path string) (State, error) {
-	data, err := os.ReadFile(path)
+	values, err := readValues(path)
 	if err != nil {
-		return State{}, fmt.Errorf("cannot read %s: %w", path, err)
-	}
-	values := map[string]string{}
-	for _, line := range splitLines(string(data)) {
-		idx := strings.IndexByte(line, '=')
-		if idx < 0 {
-			continue
-		}
-		key := line[:idx]
-		value := stripQuotes(line[idx+1:])
-		switch key {
-		case "effort_level", "fallback_list", "model_index", "thinking", "memory_max", "loop_max_logs":
-			values[key] = value
-		}
+		return State{}, err
 	}
 	memoryMax, hasMemoryMax := values["memory_max"]
 	return State{
@@ -112,6 +100,24 @@ func Read(path string) (State, error) {
 		LoopMaxLogs:    values["loop_max_logs"],
 		MemoryMaxEmpty: hasMemoryMax && memoryMax == "",
 	}, nil
+}
+
+// readValues returns the keys of the closed set that path has, each with its
+// value as Read describes it. A key that the file does not have is absent from
+// the map, unlike one with an empty value.
+func readValues(path string) (map[string]string, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("cannot read %s: %w", path, err)
+	}
+	values := map[string]string{}
+	for _, line := range splitLines(string(data)) {
+		key, value, found := strings.Cut(line, "=")
+		if found && slices.Contains(Keys, key) {
+			values[key] = stripQuotes(value)
+		}
+	}
+	return values, nil
 }
 
 // ValidationError reports a corrupt state.env: bash's abortive
@@ -166,24 +172,51 @@ func Validate(path string, s State) error {
 			return dieMissing(path, key)
 		}
 	}
-	switch s.EffortLevel {
-	case "low", "medium", "high":
-	default:
-		return die(path, "effort_level", s.EffortLevel, "low|medium|high")
+	if err := ValidateStartup(path, s); err != nil {
+		return err
 	}
-	switch s.Thinking {
-	case "true", "false":
-	default:
-		return die(path, "thinking", s.Thinking, "true|false")
-	}
-	if !isNonNegativeInt(s.ModelIndex) {
-		return die(path, "model_index", s.ModelIndex, "integer >= 0")
-	}
-	n, err := strconv.Atoi(s.LoopMaxLogs)
-	if !isNonNegativeInt(s.LoopMaxLogs) || err != nil || n < 1 {
-		return die(path, "loop_max_logs", s.LoopMaxLogs, "integer >= 1")
+	return checkValue(path, "loop_max_logs", s.LoopMaxLogs)
+}
+
+// ValidateStartup checks only what the bash engine's state_validate does: the
+// ranges of effort_level, thinking and model_index, where an absent key is an
+// empty value out of range. It is the startup check of `config validate`, whose
+// report (ConfigProblems) covers the other keys; every other command needs
+// Validate.
+func ValidateStartup(path string, s State) error {
+	for _, kv := range [][2]string{
+		{"effort_level", s.EffortLevel}, {"thinking", s.Thinking}, {"model_index", s.ModelIndex},
+	} {
+		if err := checkValue(path, kv[0], kv[1]); err != nil {
+			return err
+		}
 	}
 	return nil
+}
+
+// checkValue returns the ValidationError of a value out of the domain of key.
+func checkValue(path, key, value string) error {
+	if expected, ok := inDomain(key, value); !ok {
+		return die(path, key, value, expected)
+	}
+	return nil
+}
+
+// inDomain reports whether value is in the domain of key, one of effort_level,
+// thinking, model_index and loop_max_logs, and describes that domain.
+func inDomain(key, value string) (expected string, ok bool) {
+	switch key {
+	case "effort_level":
+		return "low|medium|high", value == "low" || value == "medium" || value == "high"
+	case "thinking":
+		return "true|false", value == "true" || value == "false"
+	case "model_index":
+		return "integer >= 0", isNonNegativeInt(value)
+	case "loop_max_logs":
+		n, err := strconv.Atoi(value)
+		return "integer >= 1", isNonNegativeInt(value) && err == nil && n >= 1
+	}
+	panic("state: no domain for key " + key)
 }
 
 // isNonNegativeInt reports whether value is composed only of digits, the

@@ -12,6 +12,7 @@ import (
 	"os"
 	"syscall"
 
+	"gubia/internal/catalog"
 	"gubia/internal/engine"
 	"gubia/internal/state"
 )
@@ -60,8 +61,15 @@ func dispatch(args []string, stdout, stderr io.Writer) int {
 	// Every other command line starts on a state that exists and is valid, also
 	// when it goes on to be rejected.
 	effortSet := arg(0) == "effort" && arg(1) == "set"
+	configValidate := arg(0) == "config" && arg(1) == "validate"
 	statePath := resolveStatePath(effortSet)
-	st, code := startState(statePath, stderr)
+	// `config validate` reports the rest of the state itself, with the failures
+	// of the catalog, so its startup stops at fewer of them.
+	validate := state.Validate
+	if configValidate {
+		validate = state.ValidateStartup
+	}
+	st, code := startState(statePath, validate, stderr)
 	if code != 0 {
 		return code
 	}
@@ -80,6 +88,8 @@ func dispatch(args []string, stdout, stderr io.Writer) int {
 		return 0
 	case effortSet:
 		return setEffort(statePath, arg(2), stderr)
+	case configValidate:
+		return validateConfig(statePath, st.EffortLevel, stderr)
 	case args[0] == "run":
 		if len(args) < 2 {
 			fmt.Fprintln(stderr, "gubia: run: missing plan path (usage: gubia run <plan-path> [max-iterations])")
@@ -140,10 +150,42 @@ func setEffort(statePath, level string, stderr io.Writer) int {
 	return 0
 }
 
+// validateConfig is `gubia config validate`: the preflight of the catalog and of
+// the state. It reports all their failures in one pass and exits 2 if there is
+// any. Without a catalog that loads there are no catalog checks, but the state
+// is checked all the same. Like `effort set`, it takes no lock.
+func validateConfig(statePath, level string, stderr io.Writer) int {
+	problems := catalogProblems(catalog.Resolve(), level)
+	problems = append(problems, state.ConfigProblems(statePath)...)
+	for _, problem := range problems {
+		fmt.Fprintln(stderr, problem)
+	}
+	if len(problems) > 0 {
+		return 2
+	}
+	return 0
+}
+
+// catalogProblems returns the failures of the catalog at path, with level as the
+// one whose fallback list is active. A catalog that is missing and one that does
+// not load get different messages, because they are fixed in different ways.
+func catalogProblems(path, level string) []string {
+	// The check comes before the read, which would block on a FIFO.
+	if !isRegularFile(path) {
+		return []string{"gubia: config validate: agent catalog not found: " + path}
+	}
+	c, err := catalog.Load(path)
+	if err != nil {
+		// The second line is the cause.
+		return []string{"gubia: config validate: agent catalog cannot be loaded: " + path, err.Error()}
+	}
+	return c.ValidateConfig(level, os.Getenv("HOME"))
+}
+
 // startState creates the state at path when it is missing, reads it and
 // validates it. A code other than 0 ends the engine: 2 for an invalid state, 1
 // for one that cannot be created or read, as in the bash engine.
-func startState(path string, stderr io.Writer) (state.State, int) {
+func startState(path string, validate func(string, state.State) error, stderr io.Writer) (state.State, int) {
 	if err := state.Ensure(path); err != nil {
 		fmt.Fprintf(stderr, "gubia: %v\n", err)
 		return state.State{}, 1
@@ -153,7 +195,7 @@ func startState(path string, stderr io.Writer) (state.State, int) {
 		fmt.Fprintf(stderr, "gubia: %v\n", err)
 		return state.State{}, 1
 	}
-	if err := state.Validate(path, st); err != nil {
+	if err := validate(path, st); err != nil {
 		fmt.Fprintln(stderr, err)
 		return state.State{}, 2
 	}
