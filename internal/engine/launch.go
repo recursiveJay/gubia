@@ -53,6 +53,12 @@ func (e *LaunchError) Error() string { return e.msg }
 // Unwrap returns the cause of a failed launch, or nil for 126 and 127.
 func (e *LaunchError) Unwrap() error { return e.err }
 
+// Agent is an agent that Start started and that Wait has not yet collected.
+type Agent struct {
+	cmd     *exec.Cmd
+	signals chan os.Signal
+}
+
 // Start starts the agent as the leader of a new session, so that its process
 // group id is its pid, and does not wait for it. The agent inherits the
 // environment of the engine with `LC_ALL=C` and then the pairs of the catalog,
@@ -60,8 +66,14 @@ func (e *LaunchError) Unwrap() error { return e.err }
 // engine. With a memory limit the agent starts through `systemd-run`.
 //
 // Start sets the umask of the engine process to 077 and leaves it so: the agent
-// inherits it. Every error is a *LaunchError.
-func (l Launch) Start() (*exec.Cmd, error) {
+// inherits it. The agent starts with the default SIGINT and SIGQUIT. Every error
+// is a *LaunchError.
+//
+// From before the agent exists until Wait returns, SIGHUP, SIGINT and SIGTERM do
+// not end the engine at once: Wait ends it after the group of the agent. The
+// caller must therefore call Wait on every agent that Start returns. SIGQUIT no
+// longer ends the engine process, from this call on.
+func (l Launch) Start() (agent *Agent, err error) {
 	if len(l.Invocation.Argv) == 0 {
 		return nil, &LaunchError{msg: "gubia: run: cannot launch the agent: empty argv"}
 	}
@@ -97,6 +109,15 @@ func (l Launch) Start() (*exec.Cmd, error) {
 	}
 	defer stderr.Close()
 
+	// The watch starts before the agent, so that no signal can end the engine and
+	// leave the agent alive.
+	signals := watchSignals()
+	defer func() {
+		if err != nil {
+			stopSignals(signals)
+		}
+	}()
+
 	start := func(path string, args []string) (*exec.Cmd, error) {
 		cmd := &exec.Cmd{
 			Path:        path,
@@ -118,7 +139,7 @@ func (l Launch) Start() (*exec.Cmd, error) {
 	if err != nil {
 		return nil, launchError(argv[0], err)
 	}
-	return cmd, nil
+	return &Agent{cmd: cmd, signals: signals}, nil
 }
 
 // Wait waits for the agent that Start started and returns its exit code, which
@@ -132,12 +153,32 @@ func (l Launch) Start() (*exec.Cmd, error) {
 // Whatever the result, Wait returns after it has shut down the process group of
 // the agent, so that no process that the agent leaves behind writes during the
 // next iteration.
-func (l Launch) Wait(cmd *exec.Cmd, warnings io.Writer) (int, error) {
+//
+// If SIGHUP, SIGINT or SIGTERM reaches the engine after Start, Wait does not
+// return: it shuts down the group of the agent and ends the engine by that
+// signal, so the caller never takes the interruption for a failure of the agent.
+func (l Launch) Wait(agent *Agent, warnings io.Writer) (int, error) {
+	cmd := agent.cmd
 	// The agent leads its group: the group id is its pid.
-	defer killGroup(cmd.Process.Pid, cmp.Or(l.TermGrace, defaultTermGrace))
+	shutdown := func() { killGroup(cmd.Process.Pid, cmp.Or(l.TermGrace, defaultTermGrace)) }
+	// Deferred calls run in reverse order: a signal that arrives during the
+	// shutdown ends the engine after it.
+	defer stopSignals(agent.signals)
+	defer shutdown()
 
+	// The wait goes on during a shutdown that a signal causes: until it reaps the
+	// agent, the group is not empty.
+	waited := make(chan error, 1)
+	go func() { waited <- cmd.Wait() }()
+	var err error
+	select {
+	case sig := <-agent.signals:
+		shutdown()
+		dieBy(sig.(syscall.Signal))
+	case err = <-waited:
+	}
 	var exit *exec.ExitError
-	if err := cmd.Wait(); err != nil && !errors.As(err, &exit) {
+	if err != nil && !errors.As(err, &exit) {
 		return 0, fmt.Errorf("gubia: run: cannot wait for the agent: %w", err)
 	}
 	code := exitCode(cmd.ProcessState.Sys().(syscall.WaitStatus))

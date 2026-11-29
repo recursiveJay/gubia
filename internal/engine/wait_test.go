@@ -19,12 +19,12 @@ func runAgent(t *testing.T, f *fixture, script string) (code int, warnings strin
 	}
 	f.launch.Invocation.Argv = []string{"scripted", f.launch.ConsolePath}
 
-	cmd, err := f.launch.Start()
+	agent, err := f.launch.Start()
 	if err != nil {
 		t.Fatal(err)
 	}
 	var buffer strings.Builder
-	code, err = f.launch.Wait(cmd, &buffer)
+	code, err = f.launch.Wait(agent, &buffer)
 	return code, buffer.String(), err
 }
 

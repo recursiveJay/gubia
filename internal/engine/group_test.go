@@ -119,14 +119,14 @@ func TestGroupShutdown(t *testing.T) {
 				t.Fatal(err)
 			}
 			f.launch.Invocation.Argv = []string{"scripted"}
-			cmd, err := f.launch.Start()
+			agent, err := f.launch.Start()
 			if err != nil {
 				t.Fatal(err)
 			}
-			pgid := cmd.Process.Pid
+			pgid := agent.cmd.Process.Pid
 
 			start := time.Now()
-			code, err := f.launch.Wait(cmd, os.Stderr)
+			code, err := f.launch.Wait(agent, os.Stderr)
 			took := time.Since(start)
 
 			var launch *LaunchError

@@ -99,12 +99,12 @@ func TestMemoryLimit(t *testing.T) {
 				wrapperArgv = stubSystemdRun(t, &f)
 			}
 
-			cmd, err := f.launch.Start()
+			agent, err := f.launch.Start()
 			if err != nil {
 				t.Fatal(err)
 			}
-			pid := strconv.Itoa(cmd.Process.Pid)
-			code, err := f.launch.Wait(cmd, &warnings)
+			pid := strconv.Itoa(agent.cmd.Process.Pid)
+			code, err := f.launch.Wait(agent, &warnings)
 			if err != nil || code != 0 {
 				t.Fatalf("code = %d, error = %v; stderr: %s", code, err, readFile(t, f.launch.StderrPath))
 			}

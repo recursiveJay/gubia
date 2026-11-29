@@ -232,11 +232,11 @@ func TestLaunch(t *testing.T) {
 			maps.Copy(want, tc.wantEnv)
 			engineEnv := os.Environ()
 
-			cmd, err := f.launch.Start()
+			agent, err := f.launch.Start()
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := cmd.Wait(); err != nil {
+			if err := agent.cmd.Wait(); err != nil {
 				t.Fatalf("wait: %v; stderr: %s", err, readFile(t, f.launch.StderrPath))
 			}
 
@@ -245,7 +245,7 @@ func TestLaunch(t *testing.T) {
 				t.Errorf("argv = %q, want %q", argv, f.launch.Invocation.Argv[1:])
 			}
 
-			pid := strconv.Itoa(cmd.Process.Pid)
+			pid := strconv.Itoa(agent.cmd.Process.Pid)
 			for _, id := range []string{"pid", "pgid", "sid"} {
 				if got := strings.TrimSpace(readFile(t, filepath.Join(f.record, id))); got != pid {
 					t.Errorf("%s = %s, want %s: the agent leads its own session", id, got, pid)
@@ -299,11 +299,11 @@ func TestLaunchScriptWithoutShebang(t *testing.T) {
 	}
 	f.launch.Invocation.Argv = []string{"no-shebang", "one", "two words"}
 
-	cmd, err := f.launch.Start()
+	agent, err := f.launch.Start()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := cmd.Wait(); err != nil {
+	if err := agent.cmd.Wait(); err != nil {
 		t.Fatalf("wait: %v; stderr: %s", err, readFile(t, f.launch.StderrPath))
 	}
 
@@ -317,11 +317,11 @@ func TestLaunchTruncatesTheStreamFiles(t *testing.T) {
 	writeFile(t, f.launch.StdoutPath, staleBytes)
 	writeFile(t, f.launch.StderrPath, staleBytes)
 
-	cmd, err := f.launch.Start()
+	agent, err := f.launch.Start()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := cmd.Wait(); err != nil {
+	if err := agent.cmd.Wait(); err != nil {
 		t.Fatal(err)
 	}
 
@@ -370,9 +370,9 @@ func TestLaunchFailures(t *testing.T) {
 			f := newFixture(t)
 			tc.change(t, &f)
 
-			cmd, err := f.launch.Start()
+			agent, err := f.launch.Start()
 			if err == nil {
-				_ = cmd.Wait()
+				_ = agent.cmd.Wait()
 				t.Fatal("the launch succeeded")
 			}
 			var launch *LaunchError
