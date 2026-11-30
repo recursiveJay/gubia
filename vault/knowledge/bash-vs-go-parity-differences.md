@@ -105,10 +105,19 @@ Commits `6e677ee` and `c89088a` hold these fixes, each with its test.
 ## Dependents of the bash engine
 
 To find what stops working without `gubia` and `config/agents.sh`, search for
-what is read, not for a file name: besides the `bashparity_test.go` files,
-`internal/plan/prompt_test.go` reads `../../gubia` and
-`internal/catalog/bashcatalog_test.go` reads `config/agents.sh`
-(`grep -rnE '\.\./\.\./gubia|agents\.sh' internal cmd`).
+what is read, not for a file name:
+
+- Go: the `bashparity_test.go` files read `../../gubia` (some also
+  `config/agents.sh`), and `internal/catalog/bashcatalog_test.go` reads
+  `config/agents.sh` (`grep -rnE '\.\./\.\./gubia|agents\.sh' internal cmd`;
+  comments and the "not a catalog" case of `catalog_test.go` also match).
+- `scripts/lint-gubia.sh` runs `shellcheck -x gubia`.
+- The `install-config` recipe of `justfile` links `gubia` and copies
+  `config/agents.sh`.
+- Bats files take `../gubia` as the default of `GUBIA_BIN`
+  (`grep -ln '/\.\./gubia' tests/*.bats`). `tests/isolation_coverage.bats`
+  requires an assignment to keep the environment value, and
+  `tests/engine_under_test.bats` names the script too.
 
 ## Open differences that stay
 

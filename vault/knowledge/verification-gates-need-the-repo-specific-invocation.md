@@ -47,10 +47,28 @@ iteration, 2026-09-26).
 The binary is vendored as a git submodule at
 `tests/vendor/bats-core/bin/bats` (installed via `git submodule update --init
 tests/vendor/bats-core`), and the canonical gate is `just test`
-(recipe `test` of `justfile`), which runs `go test -count=1 ./...` and then
-bats over `tests/*.bats`. To run a single file without `just`, call the
-vendored binary by path:
-`tests/vendor/bats-core/bin/bats tests/<file>.bats`.
+(recipe `test` of `justfile`), which runs `go test -count=1 ./...`, builds
+`./cmd/gubia` into a temporary directory and then runs bats over
+`tests/*.bats` with that binary as `GUBIA_BIN`.
+
+### A single bats file needs a built `GUBIA_BIN`
+
+Without `GUBIA_BIN`, a bats file runs the bash script `gubia`, which does not
+read the TOML catalog that the file writes. The result is a list of `not ok`
+cases that are not regressions (`tests/gubia_config_validate.bats` shows it).
+Build the binary first, and clear the engine environment as the plan says:
+
+```sh
+d="$(mktemp -d)" && go build -o "$d/gubia" ./cmd/gubia &&
+  GUBIA_BIN="$d/gubia" tests/vendor/bats-core/bin/bats tests/<file>.bats
+```
+
+### Count bats cases from the `1..N` line
+
+The output of `just test` holds two kinds of `ok` lines: one `ok  <package>` for
+each Go package with tests, and one `ok <n> <case>` for each bats case. A count
+of `^ok` adds both. Take the number of bats cases from the `1..N` line, or count
+`^ok [0-9]`.
 
 ## A forbidding `grep` also reads comments
 
@@ -67,6 +85,6 @@ without the forbidden term.
 When a task's Constraints or a `[judge]` acceptance criterion names a
 verification command, write the repo's canonical gate
 (`scripts/lint-gubia.sh` for lint over `gubia`, `just test` or the vendored
-`tests/vendor/bats-core/bin/bats <file>` for tests), not the generic
-`just lint`/`bats tests/` that under-covers or does not resolve. The green
-result is identical; only the invocation differs.
+`tests/vendor/bats-core/bin/bats <file>` with a built `GUBIA_BIN` for tests),
+not the generic `just lint`/`bats tests/` that under-covers or does not
+resolve.

@@ -10,7 +10,7 @@ type: methodology
 
 For e2e tests of the `gubia` engine there is the versioned fixture
 `tests/fixtures/repo-minimal/`: a minimal 3-subtask plan + a scripted fake
-CLI `fake-cli.sh` + its own `config/agents.sh`. Consolidated pattern:
+CLI `fake-cli.sh` + its own `config/agents.toml`. Consolidated pattern:
 
 1. Copy the fixture to a tempdir with `cp -a` before running, and record
    that `stop.md` does not pre-exist in the copy
@@ -40,10 +40,11 @@ drained by the loop in progress (`tests/fixtures/repo-minimal/README.md:9-12`).
 
 ## Draining the fixture with the Go binary
 
-The fixture ships a `config/agents.sh` and no TOML catalog.
+The fixture ships `config/agents.toml`: its four agents run `./fake-cli.sh`, so
+that `config validate` looks for the skills of every harness.
 `tests/go_binary_drain.bats` leaves the fixture as it is and prepares the copy:
 
-- it writes `config/agents.toml` into the copy, with `fake-cli.sh` as the only
+- it overwrites `config/agents.toml` in the copy, with `fake-cli.sh` as the only
   agent;
 - it installs the `gubia` and `judge` skills under the temporary `HOME`, in the
   `skills_dir` of that agent, so that `config validate` passes;
@@ -70,14 +71,12 @@ The fixture's fake CLI (`tests/fixtures/repo-minimal/fake-cli.sh`) does NOT
 interpret the content of the received prompt: it drains by reading the plan
 from `GUBIA_PLAN` (relative to `GUBIA_ROOT`), both exported by the engine
 into the iteration environment, just as a real agent navigating the repo
-would. The prompt transport depends on the agent that invokes it: the
-engine passes `prompt_file` as a positional argument to the catalog
-function, and it is that function that wires it into its argv with its own
-flag (`-p "@$prompt_file"` in omp, `--prompt-file` in devin). The fixture's
-functions (`_fixture_agent`) ignore their arguments and do not wire the
-prompt into `GUBIA_ARGV`, so the fake CLI rescues it from stdin or from
-`--prompt <path>`/last argument for manual-use robustness. The content is
-never interpreted in any case.
+would. The prompt transport depends on the catalog entry: an agent gets the
+prompt file only where its `argv` names `{prompt_file}`. The fixture catalog
+passes `--prompt {prompt_file}`; the fake CLI also accepts the path as the last
+argument, or the prompt on stdin, for manual use. The content is never
+interpreted in any case. Some comments of `fake-cli.sh` still speak of the bash
+catalog functions.
 
 The per-iteration effect is mapped by the task file NAME (the subtask's
 identity), never by the subtask's text — robust to rewordings. A task with
@@ -91,13 +90,12 @@ mapping only by file name).
 
 Evidence: `fake-cli.sh:10-14` ("ITS CONTENT IS NOT INTERPRETED…"), `:36-40`
 ("The task file's identity is the key of the mapping, never the subtask's
-text"), `:44-49` ("the catalog function is the one that wires it into its
-argv … as the probe's stdin") and `:17-18` ("Scripted exit codes: 0 =
-iteration completed; 1 = invalid usage").
+text") and `:17-18` ("Scripted exit codes: 0 = iteration completed; 1 =
+invalid usage").
 
 ## TERM→KILL escalation test on process-group shutdown
 
-To truly verify the TERM→KILL escalation of `invoke_agent`'s process-group
+To truly verify the TERM→KILL escalation of the engine's process-group
 shutdown, a fake CLI whose direct child dies on the first `SIGTERM` is not
 enough: you must build a fake CLI that spawns a **grandchild** that
 explicitly ignores `SIGTERM` and stays in the same process group. Only then
@@ -138,39 +136,41 @@ script, so its own `$$` is the right PID.
   whole seconds.
 - To check teardown between iterations, let the second invocation record which
   members of the first group are still alive.
+- A held plan lock does not mean that the agent runs: the engine takes the lock
+  before it launches the agent. A test that reads what the agent writes waits
+  for the agent's first write too (`wait_for_tick`,
+  `tests/gubia_run_stop_flock.bats`).
 
 ## Forcing fallback exhaustion with a scripted exit-code queue
 
 To e2e-test the streak sentinel — circular `model_index` rotation and its
 `fallback-exhausted` abort (exit 3) — `tests/gubia_rotation_fallback_exhausted.bats`
 does not use the versioned `repo-minimal` fixture: it builds a **scripted
-exit-code queue** inline in `setup()` (`:25-74`). The pattern:
+exit-code queue** inline in `setup()` (`:25-73`). The pattern:
 
 1. A `rotate-cli` in the test's `PATH` consumes, invocation by invocation, a
    file of exit codes scripted in advance (`exit_queue.txt`). It reads the
    Nth line on the Nth invocation using an external sequence counter
    (`seq_state.txt`), so the same CLI deterministically fails or succeeds per
-   turn without interpreting the prompt (`:31-40`).
-2. Each invocation appends the `$model_index` it was invoked with to a
-   `marker.txt` witness (`:38`, `markers()` helper at `:81-83`). This is what
+   turn without interpreting the prompt (`:31-41`).
+2. Each invocation appends its first argument, the selected model, to a
+   `marker.txt` witness (`:38`, `markers()` helper at `:80-82`). This is what
    asserts the *rotation wrap* from outside the process: e.g. `0\n1\n2\n`
    proves the 3-model list was walked once and wrapped back to the marked
    index.
-3. The test catalog's `agent_claude` reads `$model_index` directly (a bash
-   function sourced in the same process as `gubia run`, not a separate
-   binary) and forwards it into the fake CLI's environment (`:46-63`), so the
-   marker records exactly the value `run_reload_state` re-read for that
-   iteration.
-4. The fallback list is 3 models under one level; **only the length counts**,
-   the entry content is irrelevant (`:47-52`).
+3. The test catalog has one agent whose `argv` passes `{model}`, and three
+   models whose `model` values are `0`, `1` and `2` (`:46-63`). So the marker
+   records the `model_index` of each iteration, with no engine state in the
+   agent's hands.
+4. The fallback lists hold those three models in index order (`:59-62`).
 5. To force exhaustion: an `exit_queue.txt` of all `1`s (`1\n1\n1\n1\n1\n`)
    fails every model with no success in between, so the sentinel aborts at
-   exit 3 after exactly 3 real invocations (`:98-114`). A mixed queue
+   exit 3 after exactly 3 real invocations (`:97-114`). A mixed queue
    (`1\n1\n0\n1\n1\n0\n`) instead exercises the reset-and-wrap path and a
-   clean exit 0 (`:85-96`).
+   clean exit 0 (`:84-95`).
 6. Assert `stop.md` is **born from this run**: guard `[ ! -e "$repo/plan/stop.md" ]`
    before `gubia run`, then assert its presence and exact content after, and
-   keep `[ "$status" -eq 3 ]` unchanged (`:100-105`).
+   keep `[ "$status" -eq 3 ]` unchanged (`:99-104`).
 
 This complements the plan-draining `repo-minimal` fixture: that one drains a
 real 3-subtask plan and counts turns; this one scripts exit codes to reach a

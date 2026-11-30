@@ -50,10 +50,10 @@ NAME with its literal arity, without unifying signatures: `agent_codex
 <model> <effort> <thinking> <console_output>` (4), `agent_claude <model>
 <effort> <thinking>` (3), `agent_omp <model> <effort> <thinking>
 <prompt_file>` (4), `agent_devin <model> <prompt_file>` (2). The `*)` of
-the `case` keeps the historical three-argument signature for `agent_probe`
-and the local test agents (`agent_fake`): only the four real CLIs have
-distinct arity contracts. Adding an agent to the catalog = adding a `case`
-with its real arity, never inventing a common interface.
+the `case` keeps the historical three-argument signature for `agent_probe`:
+only the four real CLIs have distinct arity contracts. Adding an agent to the
+bash catalog = adding a `case` with its real arity, never inventing a common
+interface.
 
 The per-file prompt (`GUBIA_PROMPT_MODE=file`) already lives in
 `.gubia/logs/<log_seq>.prompt` (`gubia:1118`; `<log_seq>` is the
@@ -75,18 +75,12 @@ preserved — not an artificial `cat` failure. `console_output` (destination
 of the CLI output) is distinct from `invoke_stdout_path` (capture of the
 process's stdout).
 
-Consequence for tests: a stub that impersonates a REAL agent (`agent_omp`,
-`agent_codex`...) must accept the arity the engine passes to that name
-(4/3/4/2), or the dispatch hands it too many or too few arguments. For the
-generic three-argument signature use `agent_fake` or `agent_probe`, which
-fall into the `*)` of the `case`.
-
 Evidence: `gubia:1109-1188` (dispatch by arity), `gubia:1477-1487`
 (`console_output`→`.out` normalization), `config/agents.sh:157-180` and
-`:186-207` (omp/devin wire their `prompt_file`),
-`tests/invoke_prepare_real_agents.bats` (arity per agent and capture from
-`console_output`), `tests/invoke_agent_launch.bats` (stubs `agent_omp` at 4
-args, `agent_fake` at 3).
+`:186-207` (omp/devin wire their `prompt_file`). The arity is a bash-only
+mechanism with no test left; the observable behaviour is tested in Go
+(`TestIterationAgentFiles` and `TestOutput` in `internal/engine`,
+`TestShippedAgents` in `internal/catalog`).
 
 ## Selection of the active agent: `run_resolve_agent` translates `model_index`
 
@@ -100,8 +94,8 @@ resolves it against `GUBIA_MODELS`, and returns the pair
 the index the rotation left points to the real CLI that runs the next
 round.
 
-`agent_probe` is NO longer the loop's default agent: it remains as the
-catalog's test agent, reachable by tests and configuration.
+`agent_probe` is NO longer the loop's default agent: it remains in the bash
+catalog, reachable by configuration.
 `run_resolve_agent` has no list of agents of its own: it resolves whichever
 `agent_<name>` the selected `GUBIA_MODELS` entry names.
 
@@ -110,16 +104,16 @@ with no entry in `GUBIA_MODELS`, or an agent without an `agent_*` function,
 aborts in `run_resolve_agent` before building any invocation. The
 non-aborting range guard (`model_index` >= length → 0) belongs to `state_`,
 not to this function: a catalog without the function or the model is a
-configuration failure that makes no sense to rotate. In bash that guard
-(`state_guard_model_index`) is called by tests only, so an out-of-range index
-crashes the engine; the port fixes it (the "Fix" table of
+configuration failure that makes no sense to rotate. In bash nothing calls that
+guard (`state_guard_model_index`), so an out-of-range index crashes the engine; the port fixes it (the "Fix" table of
 `vault/migration-go/ref/parity.md`).
 
 Evidence: `gubia:856-884` (`run_resolve_agent`), `gubia:931-941`
-(`run_invoke_iteration`), `tests/run_resolve_agent.bats` (valid input →
-function+model; broken catalog → exit 2),
-`tests/gubia_run_resolves_real_agent.bats` (one iteration invokes the real
-agent by `model_index`, not `agent_probe`).
+(`run_invoke_iteration`). In Go: `TestFallbackEntry` and
+`TestFallbackBrokenCatalog` (`internal/catalog/expand_test.go`),
+`TestIterationFallbackEntryError` (`internal/engine/run_test.go`; broken
+catalog → exit 2) and `tests/gubia_run_resolves_real_agent.bats` (one
+iteration invokes the agent that `model_index` selects).
 
 ## `state_` deliberately decoupled from the catalog
 
@@ -127,10 +121,9 @@ The `state_` module of `gubia` (management functions for
 `.gubia/state.env`) was deliberately designed decoupled from the agent
 catalog (`config/agents.sh`): `state_guard_model_index` receives the length
 of the active fallback list **by argument**, it does not resolve it
-internally by consulting the catalog. The reason, noted in
-`tests/state_model_index.bats`, is that `state_` must not `source` global
-configuration in order to remain an independent module testable in
-isolation. Verified after implementing `agents.sh`: it contains no `source`
+internally by consulting the catalog. The reason is that `state_` must not
+`source` global configuration in order to remain an independent module testable
+in isolation. Verified after implementing `agents.sh`: it contains no `source`
 nor cross-reference to the `state_` module, so the decoupling stays intact.
 
 Future tasks that integrate `state_` with `agents.sh` (or any other module
@@ -168,7 +161,8 @@ error and not the current task's breakage.
 Resolution: point the sentinel at an entry that survives the edit
 (`codex-medium` → `omp-medium`; the pin is now in
 `TestShippedCatalogLoadsAlone`, over `fallback.medium`),
-then re-run `just test` until no line is `not ok`. The
+then re-run `just test` until it exits 0 (the pin is now a Go test, and a Go
+failure stops the recipe before bats runs). The
 catalog edit itself stays uncommitted as a separate concern — it is never
 swept into the task's logical commit.
 
@@ -228,7 +222,7 @@ enumerate the field's valid values and assert the chosen sentinel is not
 among them; a sentinel that collides with a valid value silently turns the
 negative test into a no-op (or a positive test).
 
-Evidence: `tests/gubia_config_validate.bats:214` (injection
-`effort_level=bogus`) and `:218` (assertion `invalid value for effort_level:
-bogus (expected: low|medium|high)`); `tests/gubia_effort_set.bats:116` (loop
+Evidence: `tests/gubia_config_validate.bats:198` (injection
+`effort_level=bogus`) and `:202` (assertion `invalid value for effort_level:
+bogus (expected: low|medium|high)`); `tests/gubia_effort_set.bats:120` (loop
 over `bogus`).

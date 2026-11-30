@@ -7,8 +7,9 @@ type: methodology
 # Black-box engine tests that can judge another binary
 
 A test judges another engine only if it executes `"$GUBIA_BIN"` directly. A
-test that sources the engine, or runs `bash "$GUBIA_BIN"`
-(`tests/state_env.bats`), only judges bash.
+test that sources the engine, or runs `bash "$GUBIA_BIN"`, only judges bash.
+The bats files write TOML catalogs and pass `GUBIA_AGENTS_TOML`, so they judge
+the Go engine; the bash script does not read those catalogs.
 
 ## Writing the test
 
@@ -37,7 +38,8 @@ test that sources the engine, or runs `bash "$GUBIA_BIN"`
 
 ## Proving that it discriminates
 
-1. Green against `gubia`.
+1. Green against the reference engine (during the port, the one whose behaviour
+   the test pins).
 2. Every case `not ok` with `GUBIA_BIN=/bin/false`. This only proves that the
    test runs the binary.
 3. Red against copies of the engine, each with the pinned behaviour broken in
@@ -95,6 +97,12 @@ When you convert or copy a test, list the candidates with
 `tests/gubia_run_fixture_drain.bats` holds two such inert assertions (the
 `! grep` of "max_iterations reached" and the one of pending `- [ ]` items).
 
+A count of zero is inert too when the fixture of that test never writes the
+counted line. In `tests/invoke_end_to_end.bats`, the EXIT trap case asserts
+that `grep -c '^terms='` gives 0, but its `exit7-cli` writes no `terms=` line:
+"the agent died exactly once" is not checked. When you move or convert a case,
+read what its fixture writes, and see each absence assertion fail once.
+
 ## Observing two engines side by side
 
 Rules from the temporary differential harness of the Go port (commits `04bf21f`,
@@ -123,11 +131,13 @@ outside.
 
 Check these before you rely on the suite against another binary:
 
-- Many files `source` the engine. List them with
-  `grep -lE '(source|\.) .*GUBIA_BIN' tests/*.bats`.
+- Behaviour that only a function call reaches is tested in Go (`internal/`), not
+  in bats. No bats file may `source` the engine again:
+  `grep -nE '^[[:space:]]*(source|\.) |bash -c .*source' tests/*.bats` prints
+  nothing.
 - A plan file that is a symlink inside the root and points outside it is
   accepted: `run_resolve_plan` resolves only the directory (`gubia`,
   `run_resolve_plan`). No black-box test pins this.
 - The abort on an invalid value written to `state.env` between iterations is
-  tested by sourcing the engine (`tests/run_reload_state.bats`). No black-box
-  test of it was found.
+  tested in Go (`TestIterationRereadsTheState`, `internal/engine/run_test.go`).
+  No black-box test of it was found.

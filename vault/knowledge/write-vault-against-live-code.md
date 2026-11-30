@@ -92,6 +92,14 @@ the task file and name that commit. Symptom: the `[judge]` has to pass a
 criterion that the output does not meet literally (`fca9054` as baseline of
 `config/agents.sh`, changed later by `683b278`).
 
+A moving baseline fails the other way, and passes in silence. `git diff HEAD`
+shows only uncommitted work: if part of a block was committed before its
+`[judge]`, the criterion no longer sees those changes (`f8f13ab` committed the
+deletion of six `tests/state_*.bats` files before the checkpoint that checked
+removed `@test` names with `git diff HEAD -- tests`). Before you trust such a
+diff, check with `git log` that no commit holds part of the block; if one does,
+diff from the commit that precedes the block.
+
 ## Split a fan-out inventory subtask into chunks before the loop runs it
 
 A reference-repoint subtask with tens of sites (e.g. 43 citations) spans far
