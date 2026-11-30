@@ -85,3 +85,8 @@ send it):
   lock; the Go engine loads `agents.toml` before the lock, so that error creates
   no lock file and wins over a busy lock. Exit 2 in both. This difference is not
   among the fixes in `ref/parity.md`.
+- The bash engine rewrites an exported `IFS`, `OPTIND`, `SHELLOPTS` or
+  `BASHOPTS` before the agent gets it, and warns on stderr for an inherited
+  `SHLVL` of 999 or more. The Go engine passes those four through and does not
+  warn; it does rewrite `SHLVL`, `PWD`, `OLDPWD` and `_` as bash does. This
+  difference is not among the fixes in `ref/parity.md`.

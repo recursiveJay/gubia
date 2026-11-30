@@ -61,9 +61,10 @@ type Agent struct {
 
 // Start starts the agent as the leader of a new session, so that its process
 // group id is its pid, and does not wait for it. The agent inherits the
-// environment of the engine with `LC_ALL=C` and then the pairs of the catalog,
-// which win. Its stdin is the prompt file or `/dev/null`, never the stdin of the
-// engine. With a memory limit the agent starts through `systemd-run`.
+// environment of the engine as shellEnv rewrites it, with `LC_ALL=C` and then
+// the pairs of the catalog, which win. Its stdin is the prompt file or
+// `/dev/null`, never the stdin of the engine. With a memory limit the agent
+// starts through `systemd-run`.
 //
 // Start sets the umask of the engine process to 077 and leaves it so: the agent
 // inherits it. The agent starts with the default SIGINT and SIGQUIT. Every error
@@ -80,7 +81,7 @@ func (l Launch) Start() (agent *Agent, err error) {
 	argv := l.command()
 	syscall.Umask(0o077)
 
-	env := append(os.Environ(), "LC_ALL=C")
+	env := append(shellEnv(os.Environ()), "LC_ALL=C")
 	env = append(env, l.Invocation.Env...)
 	path, err := lookPath(argv[0], env)
 	if err != nil {

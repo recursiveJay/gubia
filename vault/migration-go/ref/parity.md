@@ -65,13 +65,15 @@ agent functions have no equivalent in `agents.toml`.
   `agents.sh` and Go with `agents.toml`. Compare exit code, normalized stderr,
   `state.env` bytes, log listing, `.prompt` bytes, `stop.md`, and the argv, env,
   stdin, umask and process group recorded by the fake CLI. Temporary.
-- Of 147 bats tests, 54 are black-box: convert their catalogs to TOML and keep
-  them. 72 call bash functions: rewrite as Go table tests. Skill tests stay in
-  bats. Catalog tests move to TOML.
-- 33 bats files hardcode `GUBIA_BIN`.
-- Gaps with no black-box test today: process group kill, memory limit argv, codex
+- Of the 147 bats tests at the start of the phase, 54 were black-box: convert
+  their catalogs to TOML and keep them. 72 called bash functions: rewrite as Go
+  table tests. Skill tests stay in bats. Catalog tests move to TOML.
+- Every `GUBIA_BIN` assignment in `tests/*.bats` keeps a value from the
+  environment (`tests/isolation_coverage.bats`).
+- `tests/blackbox_*.bats` pin process group kill, memory limit argv, codex
   console output, per-agent arguments, state re-read between iterations, SIGTERM,
-  child environment.
+  child environment, CLI paths and `run` exit codes.
 - `tests/fixtures/repo-minimal/fake-cli.sh` ignores the prompt content.
+  `tests/fixtures/recording-cli.sh` records how it was launched.
 - Tests isolate `HOME`, `PATH` and catalog variables
   (`vault/knowledge/tests-need-a-hermetic-environment.md`).

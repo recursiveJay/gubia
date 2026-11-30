@@ -56,6 +56,11 @@ func newFixture(t *testing.T) fixture {
 	t.Setenv("LC_ALL", "C.UTF-8")
 	t.Setenv("INHERITED_ONLY", "from the engine")
 	t.Setenv("OVERRIDDEN", "from the engine")
+	// What a shell rewrites before it runs a command.
+	t.Setenv("SHLVL", "4")
+	t.Setenv("PWD", "/")
+	t.Setenv("OLDPWD", filepath.Join(scratch, "missing"))
+	t.Setenv("_", "/usr/bin/gubia")
 
 	read, write, err := os.Pipe()
 	if err != nil {
@@ -135,7 +140,8 @@ func TestLaunch(t *testing.T) {
 	cases := []struct {
 		name   string
 		change func(t *testing.T, f *fixture)
-		// wantEnv holds what the agent gets besides the inherited environment.
+		// wantEnv holds what the agent gets besides the inherited environment
+		// and what a shell rewrites of it.
 		wantEnv   map[string]string
 		wantStdin string
 	}{
@@ -165,10 +171,11 @@ func TestLaunch(t *testing.T) {
 		{
 			name: "catalog env is added and wins over the inherited one",
 			change: func(_ *testing.T, f *fixture) {
-				f.launch.Invocation.Env = []string{"ADDED=a=b c", "EMPTY=", "OVERRIDDEN=from the catalog"}
+				f.launch.Invocation.Env = []string{"ADDED=a=b c", "EMPTY=", "OVERRIDDEN=from the catalog", "SHLVL=catalog"}
 			},
 			wantEnv: map[string]string{
 				"LC_ALL": "C", "ADDED": "a=b c", "EMPTY": "", "OVERRIDDEN": "from the catalog",
+				"SHLVL": "catalog",
 			},
 			wantStdin: promptBytes,
 		},
@@ -228,6 +235,14 @@ func TestLaunch(t *testing.T) {
 			f := newFixture(t)
 			tc.change(t, &f)
 			want := environment(os.Environ())
+			// A change of directory in the case has already set PWD.
+			dir, err := os.Getwd()
+			if err != nil {
+				t.Fatal(err)
+			}
+			want["SHLVL"], want["PWD"] = "5", dir
+			delete(want, "OLDPWD")
+			delete(want, "_")
 			maps.Copy(want, environment(f.launch.Invocation.Env))
 			maps.Copy(want, tc.wantEnv)
 			engineEnv := os.Environ()
