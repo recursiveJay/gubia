@@ -56,7 +56,7 @@ func acquire(t *testing.T, p plan.Plan) (release func()) {
 	return release
 }
 
-// busyMessage is what the bash engine prints when the lock of a plan is taken.
+// busyMessage is the error of AcquireLock when the lock of a plan is taken.
 func busyMessage(p plan.Plan, name string) string {
 	return "gubia: run: another loop is already running on this plan (lock busy: " +
 		p.Root + "/.gubia/" + name + ")"

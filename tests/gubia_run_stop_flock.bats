@@ -17,8 +17,6 @@
 
 load isolation
 
-GUBIA_BIN="${GUBIA_BIN:-${BATS_TEST_DIRNAME}/../gubia}"
-
 setup() {
   clear_engine_env
   repo="$(mktemp -d)"

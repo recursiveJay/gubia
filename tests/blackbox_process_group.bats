@@ -11,8 +11,6 @@
 
 load isolation
 
-GUBIA_BIN="${GUBIA_BIN:-${BATS_TEST_DIRNAME}/../gubia}"
-
 setup() {
   clear_engine_env
   repo="$(cd "$(mktemp -d)" && pwd -P)"
@@ -121,8 +119,8 @@ assert_grandchild_joined_group() {
 
 # One SIGTERM, then a SIGKILL after a grace period: the grandchild went on
 # beating for seconds after the SIGTERM and died long before its own end. The
-# lower bound stays under the 5 s of the engine, which bash counts in whole
-# seconds.
+# lower bound stays well under the 5 s of the engine, to leave room for a loaded
+# machine.
 assert_term_then_kill() {
   local term beat grace_ms
   [ -s "$agent/term" ]

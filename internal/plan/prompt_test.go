@@ -103,11 +103,13 @@ func TestPromptIsHeaderThenWholePlan(t *testing.T) {
 		{"lines far from the active entry", filler.String() +
 			"- [ ] [Task 04](task/04.md)\n- [x] [old task](task/old.md)\n"},
 		{"empty", ""},
+		{"only a newline", "\n"},
 		{"no final newline", "# Plan\n- [ ] [Task 04](task/04.md)"},
 		{"trailing blank lines", "# Plan\n\n\n\n"},
+		{"trailing blanks without a final newline", "# Plan\n\n \t"},
 		{"leading blank lines", "\n\n# Plan\n"},
 		{"carriage returns", "# Plan\r\n- [ ] [Task 04](task/04.md)\r\n"},
-		{"bytes that are not text", "# Plan\x00\xff\xfe\n"},
+		{"non-ASCII and bytes that are not text", "# Diseño\x00\xff\xfe\n"},
 		{"text that looks like a variable", "${GUBIA_ROOT} $(pwd) `pwd` %s\n"},
 	}
 	for _, test := range tests {

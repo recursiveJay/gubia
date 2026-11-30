@@ -16,5 +16,8 @@
 # The loop's own plan, at the root only: `internal/plan` is a Go package.
 /plan/
 
+# The binary that `go build ./cmd/gubia` leaves at the root.
+/gubia
+
 # Local Obsidian config for vault/.
 vault/.obsidian/

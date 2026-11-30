@@ -3,13 +3,11 @@
 # Test of the "create evidence" subtask: the creation of
 # `.gubia/state.env` with its 6 keys and default values.
 #
-# The script under test is launched from a temporary repo (mktemp -d)
+# The engine under test is launched from a temporary repo (mktemp -d)
 # with no prior `.gubia/state.env`; the default relative path resolves
 # against the launch pwd, so `cd`-ing to the temporary repo is enough.
 
 load isolation
-
-GUBIA_BIN="${GUBIA_BIN:-${BATS_TEST_DIRNAME}/../gubia}"
 
 setup() {
   clear_engine_env

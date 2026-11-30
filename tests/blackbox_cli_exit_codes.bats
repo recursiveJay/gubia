@@ -8,12 +8,11 @@
 # was invoked with and then dies by the signal, or exits with the code, that the
 # test chose. The high list of the catalog is claude, omp, devin, devin.
 #
-# SIGINT and SIGQUIT are not used to kill the agent: the bash engine launches it
-# with both ignored, which is listed as a bug to fix.
+# SIGINT and SIGQUIT are not used to kill the agent: that the agent gets both
+# with their default disposition is TestFixAgentDefaultSignals
+# (internal/engine).
 
 load isolation
-
-GUBIA_BIN="${GUBIA_BIN:-${BATS_TEST_DIRNAME}/../gubia}"
 
 setup() {
   clear_engine_env

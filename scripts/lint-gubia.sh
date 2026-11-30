@@ -18,10 +18,6 @@ if ! just lint; then
     status=1
 fi
 
-if ! shellcheck -x gubia; then
-    status=1
-fi
-
 # `gofmt -l` exits 0 when it finds differences: its output is the finding.
 if ! unformatted="$(gofmt -l .)"; then
     status=1

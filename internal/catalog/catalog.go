@@ -1,7 +1,6 @@
-// Package catalog resolves and loads `agents.toml`, the agent catalog that
-// replaces the bash `agents.sh`, as vault/migration-go/ref/catalog-toml.md
-// defines it. The catalog is data: this package has no per-agent code and no
-// fixed agent names.
+// Package catalog resolves and loads `agents.toml`, the agent catalog, as
+// vault/migration-go/ref/catalog-toml.md defines it. The catalog is data: this
+// package has no per-agent code and no fixed agent names.
 package catalog
 
 import (

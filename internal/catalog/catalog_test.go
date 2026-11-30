@@ -70,8 +70,8 @@ func TestResolveCatalog(t *testing.T) {
 			inHome: true,
 		},
 		{
-			name:   "a local agents.sh is not a catalog",
-			files:  []string{"config/agents.sh"},
+			name:   "a local file with another extension is not a catalog",
+			files:  []string{"config/agents.yaml"},
 			want:   ".config/gubia/agents.toml",
 			inHome: true,
 		},
