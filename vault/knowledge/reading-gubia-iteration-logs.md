@@ -89,9 +89,9 @@ apart (`.prompt` written by `run_prompt`, then `.out`/`.err` created at
 launch), the iteration is in flight. A finished iteration ends with
 `SUBTASK_COMPLETED=true` in `.out`, or carries its failure text there.
 
-In this repo every `.err` of a run holds the CLI's progress line alone
-(`Working...` in iterations 5-25), so the absence of a provider error in
-`.err` says nothing about the work.
+In this repo the `.err` of a successful iteration is empty or holds the CLI's
+progress line alone (`Working...`), and both kinds occur within one run, so the
+absence of a provider error in `.err` says nothing about the work.
 
 Observed from inside a `[scribe]` invocation: `<n>.prompt` written first,
 `<n>.out` created 0 bytes about a millisecond later, `<n>.err` 11 bytes

@@ -73,6 +73,10 @@ Go tests call `testenv.Clear(t)` (`internal/testenv`) first in each test.
 
 - It uses `t.Setenv`, so the test cannot be parallel.
 - It does not isolate `HOME`: set a temporary one before creating any file.
+- No gate fails on a missing temporary `HOME`: the suite, the lint and a
+  `[judge]` passed with such tests in the tree (fixed in commit `70ea4b3`). Read
+  each new or changed test for it. A file under its own `t.TempDir()` does not
+  replace `t.Setenv("HOME", t.TempDir())`.
 - `TestClearCoversTheBashHelper` fails when its list of variables and the one
   of `tests/isolation.bash` differ: add a new variable to both.
 

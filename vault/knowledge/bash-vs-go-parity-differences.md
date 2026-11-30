@@ -1,6 +1,6 @@
 ---
 name: bash-vs-go-parity-differences
-description: Where the Go port can diverge from the bash engine without any test or parity note saying so (global umask and locale, exported variables, signal dispositions, empty versus absent values, unprobed gaps in the launch, state file edge cases) and the deliberate differences (CDPATH, catalog loaded before the lock); consult before porting a piece of the engine, wiring a subcommand or the run loop, or chasing a parity mismatch.
+description: Where the Go port can diverge from the bash engine (global umask and locale, exported variables and the shell environment, signal dispositions, numbers read as shell arithmetic, empty versus absent values, the state file write), the open differences that stay, and what depends on the bash engine; consult before porting a piece of the engine, chasing a parity mismatch, or removing the bash engine.
 type: pitfall
 ---
 
@@ -21,16 +21,20 @@ function repeats them, so a function ported on its own loses both.
   (`syscall.Umask(0o022)`, restored in `t.Cleanup`) in a test that is not
   parallel: the umask belongs to the process
   (`internal/state/state_test.go`, `TestParityStatePermissions`).
-- `Launch.Start` (`internal/engine/launch.go`) sets umask 077 on the engine
-  process and leaves it, but adds `LC_ALL=C` only to the agent's environment.
-  `setupRun` (`internal/engine/setup.go`) sets the umask before `run` creates
-  anything; another entry point has to set its own.
+- `main` (`cmd/gubia/main.go`), `setupRun` (`internal/engine/setup.go`) and
+  `Launch.Start` (`internal/engine/launch.go`) set umask 077; `LC_ALL=C` goes
+  only into the agent's environment. A new entry point that does not pass
+  through them has to set its own.
 - A bash function also exports what it reads: `state_read` leaves the six state
   keys in the environment of the agent. A Go reader that returns a value exports
   nothing, so the caller does it (`exportState`, `internal/engine/run.go`). The
   first iteration body passed its tests and gave the agent none of the keys nor
   `GUBIA_ROOT`/`GUBIA_PLAN`. Assert what the agent sees in its environment
   (`TestIterationExportsRootPlanAndState`).
+- The shell itself changes what a command inherits: `SHLVL`, `PWD`, `OLDPWD` and
+  `_`. Go rewrites them (`internal/engine/shellenv.go`). An override that is
+  exported but empty (`GUBIA_STATE_ENV`, `GUBIA_AGENTS_TOML`) reaches the agent
+  with the path it means (`fillOverride`, `internal/engine/run.go`).
 
 ## Signals: the defaults of Go are not those of bash
 
@@ -47,8 +51,13 @@ ignores SIGQUIT: probe a doubtful signal with such a minimal script.
   an ignored SIGINT as a live one.
 - `signal.Notify` with no signal listed relays all of them: be careful with a
   filtered list that can end up empty.
-- To end by a signal: `signal.Reset`, signal the own process, wait (delivery is
-  asynchronous), then exit 128+n as the last resort.
+- To end by a signal, `signal.Reset` is not enough: it leaves the handler of Go,
+  which ignores some signals, such as SIGUSR1. `dieBy`
+  (`internal/engine/signal.go`) also installs the default action with a raw
+  `rt_sigaction`, signals the own process, waits, and exits 128+n as the last
+  resort.
+- Every signal that ends bash must shut the agent group down, not only HUP, INT
+  and TERM (`endingSignals`). A signal during that shutdown starts it again.
 - Test a change of disposition with two launches in one engine process, and
   read the engine's wait status from outside (`internal/engine/signal_test.go`,
   `TestFixAgentDefaultSignals`, `TestSignalIgnoredAtStart`).
@@ -61,66 +70,55 @@ launch, without `setupRun`, still dies on SIGQUIT.
 
 In bash, a line `memory_max=` is valid and means no memory limit, while a file
 without the line is an error. A Go zero value collapses both cases.
-`internal/state` keeps a separate flag for this (`MemoryMaxEmpty`). For each
-optional or validated value, test the empty case and the absent case.
+`internal/state` records the absent keys apart (`Absent`,
+`internal/state/state.go`). For each optional or validated value, test the empty
+case and the absent case.
 
-Symptom of both sections: the Go tests pass and the port still differs. The
+Symptom of the sections above: the Go tests pass and the port still differs. The
 first `internal/state` package rejected an empty `memory_max` and created files
 with modes 0755/0644 (fixed in commit `4c26c80`).
 
-## Open gaps in the state file and the skill check
+## Bash reads digits as shell arithmetic
 
-None is among the fixes in `ref/parity.md`. Classify them in the differential
-comparison before calling it parity.
+A parser such as `strconv.Atoi` is not what bash does with a number that passed
+a digits-only check:
 
-Probed with `effort set` and `config validate`, bash `gubia` against the binary
-of commit `d033423`. The first two come from the write: `state_set` uses
-`sed -i`, which replaces the file, and `state.Write` rewrites it in place with
-`os.WriteFile`.
+- A leading zero makes it octal: `08` is out of range for `model_index`, and as
+  `loop_max_logs` it prunes nothing.
+- 64-bit overflow wraps around in `loop_max_logs`. An overflowing
+  `max_iterations` exits 1.
 
-- A `state.env` that is a symlink: bash replaces the link with a regular file
-  and leaves the target unchanged. Go writes through the link and keeps it.
-- A `state.env` with mode 0400: bash writes it and exits 0. Go exits 1 with
-  `cannot write` and leaves it unchanged.
-- A `state.env` with mode 000: both exit 1, with different text. Bash prints the
-  `Permission denied` of the shell, Go prints `cannot read`.
+## Tool behaviour that is part of the contract
 
-Found by reading, not probed:
+- `state_set` uses `sed -i`, which replaces the file. `state.Write` writes a
+  temporary file and renames it: a read-only `state.env` is rewritten, a symlink
+  becomes a regular file, and a directory that takes no new file gives exit 4
+  (`ReplaceError`). The exit code table of `ref/parity.md` does not list 4.
+- Do not `filepath.Join` or `filepath.Dir` a path that the user gives when bash
+  concatenates it: after a symbolic link, a textual `..` names another file
+  (`internal/catalog/validate.go`, `replaceFile` in `internal/state/state.go`).
+- An agent that cannot be executed still leaves its `.out` and `.err`, and ends
+  with 126 or 127 in the message (`execError`, `internal/engine/launch.go`).
 
-- `ValidateConfig` (`internal/catalog/validate.go`) builds each skill path with
-  `filepath.Join`, which resolves `..` by its text and drops repeated slashes.
-  `resolveStatePath` (`cmd/gubia/main.go`) concatenates for that reason: after a
-  symbolic link, a textual `..` names another file. Do not use `filepath.Join`
-  on a path that the user gives when bash concatenates it.
-- `config validate` words its catalog failures differently (`cannot be loaded`
-  and a second line with the cause, where bash says `cannot be sourced`).
-  Replacing paths and catalog file names does not make the two outputs equal.
+Commits `6e677ee` and `c89088a` hold these fixes, each with its test.
 
-## Open gaps in the launch (found by reading, not probed)
+## Dependents of the bash engine
 
-Neither is among the fixes in `ref/parity.md`. Check them in the differential
-comparison before calling it parity.
+To find what stops working without `gubia` and `config/agents.sh`, search for
+what is read, not for a file name: besides the `bashparity_test.go` files,
+`internal/plan/prompt_test.go` reads `../../gubia` and
+`internal/catalog/bashcatalog_test.go` reads `config/agents.sh`
+(`grep -rnE '\.\./\.\./gubia|agents\.sh' internal cmd`).
 
-- A command that is not on the `PATH`, with no `systemd-run` wrapper: bash
-  creates `.out` and `.err` and dies with `agent is not executable or not found
-  (exit 127)` (`invoke_rc_die`). Go returns before it creates either file, with
-  `cannot launch the agent`. Both are exit 2. A command that cannot be executed
-  also gets the Go message.
-- An engine started with SIGTERM ignored: bash cannot trap it, so it stays
-  ignored. `watchSignals` reads the start disposition of SIGHUP and SIGINT only
-  and relays SIGTERM always.
+## Open differences that stay
 
-## Deliberate differences
+The list is "Open points" of `vault/migration-go/01-port.md`: `CDPATH`, catalog
+loaded before the lock, some shell variables, shell and tool diagnostics, a
+`model_index` over 64 bits, and signals ignored at the start. None is among the
+fixes in `ref/parity.md`. Check that list before you treat a mismatch as a bug.
 
-The bash engine resolves a relative plan directory with `cd`, which honours an
-exported `CDPATH`: a matching directory under one of its entries can win over
-the one under the current directory, and the run ends in exit 2.
-`internal/plan` ignores `CDPATH`. This is not a bug to port and it is not among
-the fixes in `ref/parity.md`; the phase brief records it
-(`vault/migration-go/01-port.md:81-83`). If a differential test shows a
-plan-resolution mismatch, check first whether `CDPATH` is exported there.
-
-The second one is the order of the startup: the Go engine loads `agents.toml`
-before the lock, so a catalog with invalid content creates no lock file and wins
-over a busy lock. Exit 2 in both. The phase brief records it too
-(`vault/migration-go/01-port.md`, "Open points").
+- `CDPATH`: bash resolves a relative plan directory with `cd`, which honours it,
+  and `internal/plan` ignores it. On a plan-resolution mismatch, check first
+  whether it is exported.
+- `config validate` words an unloadable catalog differently in each engine. That
+  comes from the catalog format.

@@ -95,6 +95,30 @@ When you convert or copy a test, list the candidates with
 `tests/gubia_run_fixture_drain.bats` holds two such inert assertions (the
 `! grep` of "max_iterations reached" and the one of pending `- [ ]` items).
 
+## Observing two engines side by side
+
+Rules from the temporary differential harness of the Go port (commits `04bf21f`,
+`6e677ee`, `c89088a`). They apply to any test that observes an engine from
+outside.
+
+- A shell between the engine and the observer changes what is observed. A shell
+  stub for `systemd-run` added `PWD` to the agent's environment: write such a
+  pass-through stub with `perl` and `exec`.
+- `$?` does not tell a death by signal from an exit with 128+n, and the engine
+  inherits the signals that the runner ignores. Run it under a waiter that resets
+  the dispositions, calls `waitpid` and prints which of the two happened.
+- Two engines that both ignore a behaviour match. Assert in the scenario the
+  outcome it exists for, such as the exit code of a busy lock.
+- Let a known difference pass only when exactly the declared items differ and a
+  check pins what each side did, so that its label cannot cover a second
+  difference. Force a mismatch in every compared item to prove that each one is
+  compared.
+- bash does not always print the job report of a killed agent. For a
+  deterministic scenario, let the agent end at the SIGTERM and make a child of
+  its group the survivor.
+- Log sets written in the same second are ordered by their number as text: a
+  pruning scenario keeps the numbers below 10.
+
 ## What the suite does not judge
 
 Check these before you rely on the suite against another binary:
