@@ -1,12 +1,10 @@
 #!/usr/bin/env bash
 # lint-gubia.sh — full lint harness for the repo.
 #
-# `just lint` uses `find -name '*.sh'`, which doesn't pick up `gubia`
-# (no .sh extension). This script covers the gap documented in
-# `vault/knowledge/verification-gates-need-the-repo-specific-invocation.md`: it runs `just
-# lint` and also `shellcheck -x gubia` explicitly. It also checks the Go module
-# with `gofmt` and `go vet`. It runs every check and exits with a non-zero code
-# if one of them fails.
+# `just lint` runs only `shellcheck`, over the repo's `*.sh` scripts: it does
+# not check the Go module, which holds the engine. This script covers that gap:
+# it runs `just lint` and also checks the Go module with `gofmt` and `go vet`. It
+# runs every check and exits with a non-zero code if one of them fails.
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
