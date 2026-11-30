@@ -1,6 +1,6 @@
 ---
 name: verification-gates-need-the-repo-specific-invocation
-description: "A task file's named verification gate (`just lint`, `bats tests/`) does not run as written in this repo — `just lint` skips `gubia` and bare `bats` is not on PATH — so name the repo's canonical gate (`scripts/lint-gubia.sh`, `just test`) instead of the generic command."
+description: "A task file's named verification gate (`just lint`, `bats tests/`) does not run as written in this repo — `just lint` only shellchecks `*.sh` files and bare `bats` is not on PATH — so name the repo's canonical gate (`scripts/lint-gubia.sh`, `just test`) instead of the generic command."
 type: pitfall
 ---
 
@@ -8,25 +8,27 @@ Two scaffolded verification gates fail exactly as named, for different
 reasons, and both are fixed the same way: name the repo's canonical
 invocation rather than the generic command.
 
-## `just lint` never checks `gubia`
+## `just lint` never checks the Go module
 
 `just lint` (defined in `justfile`) runs `find . … -type f -name '*.sh'
--print | xargs -r shellcheck -x` (pruning `.git` and `tests/vendor`). The
-repo's main executable, `gubia`, has no `.sh` extension (it is a bash
-script with a shebang but no suffix), so that `find` **never picks it up**.
-`just lint` can finish green without having run shellcheck over `gubia`
-even once.
+-print | xargs -r shellcheck -x` (pruning `.git` and `tests/vendor`): it only
+covers shell scripts, never the Go sources that hold the engine
+(`cmd/gubia`, `internal/...`). A green `just lint` says nothing about
+`gofmt` or `go vet` findings in the Go module.
 
-`scripts/lint-gubia.sh` covers the gap: it runs `just lint` and additionally
-`shellcheck -x gubia` explicitly. It also checks the Go module with `gofmt -l`
-and `go vet ./...`, and exits with a non-zero code if any check fails. Before
-accepting the lint regression of a task that touches `gubia`, run `scripts/lint-gubia.sh` instead of plain `just lint`.
+`scripts/lint-gubia.sh` covers that gap: it runs `just lint` and additionally
+checks the Go module with `gofmt -l .` and `go vet ./...`, exiting non-zero if
+any check fails. Name `scripts/lint-gubia.sh`, not plain `just lint`, as the
+lint gate of a task that touches the engine.
 
-It happened in task 09 (`just lint` green while the tree carried the new
-test without shellcheck)
-and recurred at plan-writing time in the fase-2 fix-a task (commit
-`208482e`): the task file's Constraints and `[judge]` acceptance criterion
-named `just lint` as the lint gate for a change that only touched `gubia`.
+Before the Go port's cutover (phase 1, task 11), the repo's main executable
+was a bash script named `gubia` with no `.sh` extension, so the same `find`
+also missed it, and `scripts/lint-gubia.sh` ran `shellcheck -x gubia`
+explicitly to cover that case too (task 09: `just lint` green while the tree
+carried the new test without shellcheck; recurred at plan-writing time in the
+fase-2 fix-a task, commit `208482e`). That script and the `shellcheck -x
+gubia` line are gone since the cutover removed the bash engine; the Go-module
+gap above is the one `scripts/lint-gubia.sh` covers today.
 
 ## No lint gate checks `tests/*.bats` or `tests/*.bash`
 
@@ -53,10 +55,11 @@ tests/vendor/bats-core`), and the canonical gate is `just test`
 
 ### A single bats file needs a built `GUBIA_BIN`
 
-Without `GUBIA_BIN`, a bats file runs the bash script `gubia`, which does not
-read the TOML catalog that the file writes. The result is a list of `not ok`
-cases that are not regressions (`tests/gubia_config_validate.bats` shows it).
-Build the binary first, and clear the engine environment as the plan says:
+Without `GUBIA_BIN`, a bats file has no engine to run: almost every `.bats`
+file requires it set (only `tests/isolation_coverage.bats` still contains an
+unused `../gubia` string, as sample text, since the cutover removed the bash
+engine and its `../gubia` default from the other files). Build the binary
+first, and clear the engine environment as the plan says:
 
 ```sh
 d="$(mktemp -d)" && go build -o "$d/gubia" ./cmd/gubia &&

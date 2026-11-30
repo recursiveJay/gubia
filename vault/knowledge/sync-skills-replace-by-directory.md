@@ -1,8 +1,37 @@
 ---
 name: sync-skills-replace-by-directory
-description: "Two copies exist for skills/: the installed one (overwritten with rm -rf of the destination directory + full cp -R, not incrementally) and the hand-maintained condensed mirror vault/skills/, edited in lockstep with skills/ but never regenerated from it."
+description: "Two copies exist for skills/: the installed one (overwritten with rm -rf of the destination directory + full cp -R, not incrementally) and the hand-maintained condensed mirror vault/skills/, edited in lockstep with skills/ but never regenerated from it. Also: install-config's different overwrite rule per installed artifact (binary always replaced, catalog only when absent)."
 type: decision
 ---
+
+## `install-config`: replace the binary, keep an existing catalog
+
+`just install-config` (`justfile`) installs two different things with two
+different overwrite rules, both enforced under a temporary `HOME` in
+`tests/install_config.bats`:
+
+- **The binary** (`~/.local/bin/gubia`) is always replaced with the one just
+  built from the checkout: `install -T -m 755 "$build/gubia"
+  "$HOME/.local/bin/gubia"`. `install -T` treats the destination as a plain
+  file target and removes it before writing, so a pre-existing **symlink** at
+  that path is replaced (its link target is left alone, nothing is written
+  through it) rather than having its target's file overwritten. This matters
+  because a human may have symlinked `~/.local/bin/gubia` into a dotfiles
+  repo or another checkout.
+- **The catalog** (`~/.config/gubia/agents.toml`) is installed only when
+  nothing exists at that path: `cp config/agents.toml "$catalog"` runs only
+  inside `if [ -e "$catalog" ] || [ -L "$catalog" ]; then ... else ...`. The
+  `-L` check is required: a dangling symlink (target missing) is not caught
+  by `-e`, so without it the recipe would overwrite a user's symlinked
+  catalog whose target is temporarily absent. An existing catalog is the
+  user's editable config and must come out byte-identical across runs.
+
+`tests/install_config.bats` covers both rules under a temporary `HOME`: the
+binary case replaces a pre-existing symlink without changing its target, and
+the catalog case leaves an existing file byte-identical while still
+installing one when absent.
+
+## `sync-skills`: always replace, whole directory
 
 Overwriting installed skills is implemented as `rm -rf` of the destination
 directory + full `cp -R`, not as an incremental copy: this way no orphaned
