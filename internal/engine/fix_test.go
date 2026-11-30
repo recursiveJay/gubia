@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"gubia/internal/state"
 )
 
 // A model_index outside the active list runs the model at 0 with a warning, and
@@ -298,5 +300,61 @@ func TestFixPreparationFailureAfterStopCheck(t *testing.T) {
 	}
 	if got := stderr.String(); !strings.Contains(got, "stopping at iteration 2 of 3") {
 		t.Errorf("stderr = %q, want the stop at iteration 2", got)
+	}
+}
+
+// A key that is gone when the loop reads the state again is exit 2: the value
+// that the first iteration exported to the environment of the engine does not
+// stand in for it. The bash engine goes on with that value.
+func TestFixMissingStateKeyOnReload(t *testing.T) {
+	for _, key := range state.Keys {
+		t.Run(key, func(t *testing.T) {
+			planPath, models := rotationRepo(t, defaultState(),
+				[]string{"sed -i '/^" + key + "=/d' .gubia/state.env", "exit 0"})
+
+			var stderr bytes.Buffer
+			code := Run(RunRequest{PlanPath: planPath, MaxIterations: "3"}, &stderr)
+
+			if code != 2 {
+				t.Errorf("code = %d, want 2", code)
+			}
+			want := "gubia: .gubia/state.env: missing key: " + key + " (corrupt file)\n"
+			if got := stderr.String(); !strings.HasSuffix(got, want) {
+				t.Errorf("stderr = %q, want it to end with %q", got, want)
+			}
+			if got := strings.Join(strings.Fields(readFile(t, models)), " "); got != "m0" {
+				t.Errorf("invoked models = %q, want %q", got, "m0")
+			}
+		})
+	}
+}
+
+// A loop_max_logs that is not an integer >= 1 when the loop reads the state
+// again is exit 2, and no log is deleted. The bash engine crashes with exit 1 on
+// a word, and deletes every log with 0.
+func TestFixLoopMaxLogsOnReload(t *testing.T) {
+	for _, value := range []string{"0", "abc"} {
+		t.Run(value, func(t *testing.T) {
+			planPath, models := rotationRepo(t, defaultState(),
+				[]string{"sed -i 's/^loop_max_logs=.*/loop_max_logs=" + value + "/' .gubia/state.env", "exit 0"})
+
+			var stderr bytes.Buffer
+			code := Run(RunRequest{PlanPath: planPath, MaxIterations: "3"}, &stderr)
+
+			if code != 2 {
+				t.Errorf("code = %d, want 2", code)
+			}
+			want := "gubia: .gubia/state.env: invalid value for loop_max_logs: " + value +
+				" (expected: integer >= 1)\n"
+			if got := stderr.String(); !strings.HasSuffix(got, want) {
+				t.Errorf("stderr = %q, want it to end with %q", got, want)
+			}
+			if got := strings.Join(strings.Fields(readFile(t, models)), " "); got != "m0" {
+				t.Errorf("invoked models = %q, want %q", got, "m0")
+			}
+			if !exists(".gubia/logs/1.prompt") {
+				t.Error("the log of the first iteration was deleted")
+			}
+		})
 	}
 }

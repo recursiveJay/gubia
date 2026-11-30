@@ -286,6 +286,7 @@ func TestValidateRanges(t *testing.T) {
 // instead of bash's bug of silently keeping the previous or environment value.
 func TestFixMissingStateKey(t *testing.T) {
 	testenv.Clear(t)
+	t.Setenv("HOME", t.TempDir())
 	for _, key := range Keys {
 		t.Run(key, func(t *testing.T) {
 			err := validateWithLine(t, key, "")
