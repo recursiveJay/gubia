@@ -2,6 +2,7 @@ package engine
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -257,6 +258,31 @@ func TestIterationPrunesLogs(t *testing.T) {
 	}
 	if !exists(".gubia/logs/2.prompt") {
 		t.Error("the second (latest) log set is missing")
+	}
+}
+
+// A loop_max_logs that the bash engine cannot read as a number prunes nothing,
+// and does not stop the run.
+func TestIterationUnreadableLogLimit(t *testing.T) {
+	state := strings.Replace(defaultState(), "loop_max_logs=20", "loop_max_logs=08", 1)
+	planPath, _ := iterationRepo(t, iterationCatalog, state)
+	if err := os.MkdirAll(".gubia/logs", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for seq := 1; seq <= 9; seq++ {
+		writeFile(t, fmt.Sprintf(".gubia/logs/%d.prompt", seq), "")
+	}
+
+	var stderr bytes.Buffer
+	code := Run(RunRequest{PlanPath: planPath, MaxIterations: "1"}, &stderr)
+
+	if code != 0 {
+		t.Errorf("code = %d, want 0; stderr = %q", code, stderr.String())
+	}
+	for seq := 1; seq <= 10; seq++ {
+		if !exists(fmt.Sprintf(".gubia/logs/%d.prompt", seq)) {
+			t.Errorf("log set %d is missing", seq)
+		}
 	}
 }
 

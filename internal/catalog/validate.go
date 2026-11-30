@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"maps"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 )
@@ -80,7 +79,9 @@ func (c *Catalog) ValidateConfig(level, home string) []string {
 		seen[model.Agent] = true
 		dir := expandHome(agent.SkillsDir, home)
 		for _, skill := range []string{"gubia", "judge"} {
-			skillPath := filepath.Join(dir, skill, "SKILL.md")
+			// Not filepath.Join: it would resolve a ".." of the home by its
+			// text, which is wrong after a symbolic link.
+			skillPath := dir + "/" + skill + "/SKILL.md"
 			if info, err := os.Stat(skillPath); err != nil || !info.Mode().IsRegular() {
 				report("skill %s not installed in the harness for %s (expected: %s)",
 					skill, model.Agent, skillPath)

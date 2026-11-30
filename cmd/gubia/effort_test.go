@@ -105,6 +105,28 @@ func TestEffortSetInvalidState(t *testing.T) {
 	}
 }
 
+// A state.env that cannot be replaced is exit 4, as the `sed -i` of the bash
+// engine.
+func TestParityEffortSetReadOnlyDirectory(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root writes into a read-only directory")
+	}
+	c := newCLI(t)
+	c.write(t, ".gubia/state.env", stateWith("high", "2"))
+	dir := c.repo + "/.gubia"
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+
+	assertResult(t, c.run(t, "effort", "set", "low"),
+		result{4, "", "gubia: cannot write .gubia/state.env: permission denied\n"})
+
+	if got := c.read(t, ".gubia/state.env"); got != stateWith("high", "2") {
+		t.Errorf("state.env = %q, want it untouched", got)
+	}
+}
+
 // With GUBIA_ROOT set, `effort set` works on the state of that root from any
 // directory: it creates, reads and writes no other one.
 func TestFixEffortSetFromSubdirectory(t *testing.T) {

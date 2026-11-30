@@ -3,6 +3,7 @@ package engine
 import (
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"strconv"
 
@@ -43,16 +44,29 @@ func exportState(st state.State) {
 	os.Setenv("loop_max_logs", st.LoopMaxLogs)
 }
 
+// modelIndex is the position in a fallback list that digits, a model_index that
+// state.Validate accepts, names. As in the arithmetic of bash, a leading zero
+// makes the number octal. One that is not a number there, such as 08, and one
+// too large for an int give the largest int, which is outside every list.
+func modelIndex(digits string) int {
+	base := 10
+	if len(digits) > 1 && digits[0] == '0' {
+		base = 8
+	}
+	index, err := strconv.ParseInt(digits, base, strconv.IntSize)
+	if err != nil {
+		return math.MaxInt
+	}
+	return int(index)
+}
+
 // guardModelIndex returns st with a model_index of 0, and warns, when the one
 // read is outside the active fallback list: state.env can be left with a stale
 // index if `effort set` dies between its two writes. state.env is not written. An
 // empty list has no index to fall back to: FallbackEntry rejects it.
 func (s *runSetup) guardModelIndex(st state.State, stderr io.Writer) state.State {
 	length := s.catalog.FallbackLen(st.EffortLevel)
-	// Validated by state.Validate: digits only. A number too large for an int
-	// converts to the largest one, which is out of range too.
-	index, _ := strconv.Atoi(st.ModelIndex)
-	if length == 0 || index < length {
+	if length == 0 || modelIndex(st.ModelIndex) < length {
 		return st
 	}
 	fmt.Fprintf(stderr, "gubia: %s: model_index=%s out of range of the active list (length %d); falling back to 0\n",
@@ -64,18 +78,30 @@ func (s *runSetup) guardModelIndex(st state.State, stderr io.Writer) state.State
 // loop runs the iterations of the run, in the order of the bash engine's
 // cmd_run: stop check, state reread, invocation, log pruning, model rotation.
 // All of the iteration after the reread uses the model_index of guardModelIndex.
+//
+// A state.env that cannot be read again ends the run with exit 1, as the
+// redirection that fails in the bash engine; one that is not valid, with exit 2.
+//
+// A maximum of iterations that does not fit in 64 bits is named as the largest
+// one that does, and a run that ends on a message that names it exits 1: the
+// `printf` of the bash engine fails on it.
 func (s *runSetup) loop(stderr io.Writer) int {
+	namedMax, namedMaxExit := s.maxIterations, 0
+	if s.maxOverflows {
+		namedMax, namedMaxExit = math.MaxInt64, 1
+	}
 	for iter := int64(1); iter <= s.maxIterations; iter++ {
 		if s.plan.StopRequested() {
 			fmt.Fprintf(stderr, "gubia: run: stop file present (%s): stopping at iteration %d of %d without invoking the agent\n",
-				s.plan.StopFile(), iter, s.maxIterations)
-			return 0
+				s.plan.StopFile(), iter, namedMax)
+			return namedMaxExit
 		}
 		st, err := state.Read(s.statePath)
-		if err == nil {
-			err = state.Validate(s.statePath, st)
-		}
 		if err != nil {
+			fmt.Fprintf(stderr, "gubia: %v\n", err)
+			return 1
+		}
+		if err := state.Validate(s.statePath, st); err != nil {
 			fmt.Fprintln(stderr, err)
 			return 2
 		}
@@ -88,16 +114,16 @@ func (s *runSetup) loop(stderr io.Writer) int {
 		if abort {
 			return exitCode
 		}
-		// Validated by state.Validate: an integer >= 1.
-		loopMaxLogs, _ := strconv.Atoi(st.LoopMaxLogs)
-		pruneLogs(s.logsDir, loopMaxLogs)
+		if keep, ok := logLimit(st.LoopMaxLogs); ok {
+			pruneLogs(s.logsDir, keep)
+		}
 		if exitCode, abort := s.decideRotation(read, st, rc, stderr); abort {
 			return exitCode
 		}
 	}
 	fmt.Fprintf(stderr, "gubia: run: max_iterations reached (%d): stopping without a stop file (the plan may still have work left)\n",
-		s.maxIterations)
-	return 0
+		namedMax)
+	return namedMaxExit
 }
 
 // runIteration resolves the active agent, prepares its files and invokes it,
@@ -107,8 +133,7 @@ func (s *runSetup) loop(stderr io.Writer) int {
 // fixed by trying another model (vault/migration-go/ref/parity.md).
 func (s *runSetup) runIteration(st state.State, logSeq int64, stderr io.Writer) (rc, exitCode int, abort bool) {
 	// Inside the active list, unless it is empty (see guardModelIndex).
-	modelIndex, _ := strconv.Atoi(st.ModelIndex)
-	entry, err := s.catalog.FallbackEntry(st.EffortLevel, modelIndex)
+	entry, err := s.catalog.FallbackEntry(st.EffortLevel, modelIndex(st.ModelIndex))
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 0, 2, true

@@ -7,14 +7,17 @@
 #
 #   harness_init                   builds the Go engine, creates the work area
 #   harness_scenario NAME FUNCTION runs FUNCTION once per engine and compares
-#   harness_finish                 returns 1 if any scenario differed
+#   harness_difference ...         the same, for a known difference (see below)
+#   harness_finish                 returns 1 if any scenario failed
 #
 # FUNCTION runs in a subshell with `errexit`, in a fresh temporary repo that
 # holds the shipped catalog of its engine in `config/`. It prepares the repo and
 # calls `engine ARG...` one or more times. It can read `side` (`bash` or `go`),
 # `side_dir`, `repo`, `home` and `bin`, and add `NAME=value` pairs for the
 # engine to the array `engine_env`. The agent CLIs on the PATH are
-# tests/fixtures/recording-cli.sh, which records in `$side_dir/records`.
+# tests/fixtures/recording-cli.sh, which records in `$side_dir/records`. A call
+# with `engine_side=bash` or `engine_side=go` runs that engine, whatever the
+# side; the repo needs its catalog.
 #
 # Compared items, byte for byte:
 #   exit      exit code of each `engine` call, one per line
@@ -119,11 +122,11 @@ harness_prepare_side() {
   chmod +x "$bin/systemd-run"
 }
 
-# Runs the engine of the current side from the current directory, with nothing
-# from the environment of the harness.
+# Runs the engine of the current side, or the one of `engine_side`, from the
+# current directory, with nothing from the environment of the harness.
 engine() {
   local binary="$harness_root/gubia" rc=0 start=$SECONDS
-  [[ "$side" == bash ]] || binary="$harness_go"
+  [[ "${engine_side:-$side}" == bash ]] || binary="$harness_go"
   env -i "PATH=$bin:/usr/bin:/bin" "HOME=$home" \
     "FAKE_CLI_RECORD_DIR=$side_dir/records" "${engine_env[@]}" \
     timeout -k 5 "$harness_time_limit" "$binary" "$@" \
@@ -176,12 +179,12 @@ harness_observe_records() {
   done
 }
 
-# Runs the function $2 against both engines and prints for the scenario $1
-# `match`, or the items that differ followed by their differences.
-harness_scenario() {
+# Runs the function $2 against both engines for the scenario $1 and leaves the
+# items that differ in the array `differing` of the caller.
+harness_compare() {
   local name="$1" function="$2" item rc
   local side side_dir repo home bin obs
-  local -a engine_env=() differing=()
+  local -a engine_env=()
   harness_count=$((harness_count + 1))
   harness_last="$harness_tmp/$harness_count"
   for side in bash go; do
@@ -215,19 +218,92 @@ harness_scenario() {
       *) harness_die "$name: cannot compare $item" ;;
     esac
   done
-  if ((${#differing[@]} == 0)); then
-    printf '%s: match\n' "$name"
-    return 0
-  fi
+}
+
+# Counts the scenario $1 as failed and prints the items of `differing`, followed
+# by their differences.
+harness_report_failure() {
+  local item
   harness_failures=$((harness_failures + 1))
-  printf '%s: differs: %s\n' "$name" "${differing[*]}"
+  printf '%s: differs: %s\n' "$1" "${differing[*]}"
   for item in "${differing[@]}"; do
     printf -- '  --- %s (< bash, > go)\n' "$item"
     (cd "$harness_last" && diff -r "bash/obs/$item" "go/obs/$item") | sed 's/^/  /' || true
   done
 }
 
-# Returns 1 if any scenario differed.
+# Runs the function $2 against both engines and prints for the scenario $1
+# `match`, or the items that differ followed by their differences.
+harness_scenario() {
+  local -a differing=()
+  harness_compare "$1" "$2"
+  if ((${#differing[@]} == 0)); then
+    printf '%s: match\n' "$1"
+    return 0
+  fi
+  harness_report_failure "$1"
+}
+
+# harness_difference NAME FUNCTION CHECK LABEL ITEM...
+#
+# A scenario that meets a known difference, named by LABEL: a listed fix, the
+# catalog reference or an open point of the phase brief. It runs FUNCTION as
+# `harness_scenario` does and prints `NAME: LABEL [ITEM...]` only when exactly
+# the items given differ, in the order of `harness_items`, and CHECK succeeds.
+# CHECK runs with `errexit` and pins what each side did, with `harness_expect`
+# and `harness_expect_bash_lines`, so that the label does not cover another
+# difference in the same items. Anything else counts as a failure.
+harness_difference() {
+  local name="$1" function="$2" check="$3" label="$4" rc
+  shift 4
+  local -a differing=()
+  (($# > 0)) || harness_die "$name: a known difference names the items that differ"
+  harness_compare "$name" "$function"
+  if [[ "${differing[*]}" == "$*" ]]; then
+    set +e
+    (
+      set -e
+      "$check"
+    )
+    rc=$?
+    set -e
+    if ((rc == 0)); then
+      printf '%s: %s [%s]\n' "$name" "$label" "$*"
+      return 0
+    fi
+  fi
+  harness_report_failure "$name"
+  printf '  not the known difference: %s [%s]\n' "$label" "$*"
+}
+
+# Fails unless the file $2 of the observations of the side $1 holds exactly the
+# lines that follow.
+harness_expect() {
+  local side="$1" file="$2" expected actual
+  shift 2
+  expected="$(printf '%s\n' "$@")"
+  actual="$(cat "$harness_last/$side/obs/$file")" || return
+  [[ "$actual" == "$expected" ]] && return 0
+  printf '  %s %s: expected:\n%s\n  got:\n%s\n' "$side" "$file" "$expected" "$actual"
+  return 1
+}
+
+# Fails unless the stderr of the bash side is that of the Go side with exactly
+# the lines given added, in that order.
+harness_expect_bash_lines() {
+  local expected actual rc=0
+  expected="$(printf '> %s\n' "$@")"
+  actual="$(diff "$harness_last/go/obs/stderr" "$harness_last/bash/obs/stderr")" || rc=$?
+  ((rc == 1)) || return 1
+  # Without the line numbers of each hunk. A line that the Go side has and the
+  # bash side does not stays, and fails the comparison.
+  actual="$(sed '/^[0-9]/d' <<<"$actual")"
+  [[ "$actual" == "$expected" ]] && return 0
+  printf '  stderr of bash: expected these extra lines:\n%s\n  got:\n%s\n' "$expected" "$actual"
+  return 1
+}
+
+# Returns 1 if any scenario failed.
 harness_finish() {
   ((harness_failures == 0))
 }

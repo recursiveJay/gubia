@@ -161,7 +161,10 @@ func TestReadAllowlist(t *testing.T) {
 		{
 			name:    "missing keys read as empty",
 			content: "effort_level=medium\n",
-			want:    State{EffortLevel: "medium"},
+			want: State{
+				EffortLevel: "medium",
+				Absent:      [6]bool{false, true, true, true, true, true},
+			},
 		},
 		{
 			// tests/state_read_no_exec.bats: bash's state_read uses
@@ -281,48 +284,70 @@ func TestValidateRanges(t *testing.T) {
 // TestFixMissingStateKey covers the parity fix: each read starts empty, and
 // any of the six keys without a line in the file is exit 2 naming that key,
 // instead of bash's bug of silently keeping the previous or environment value.
-// An empty value is the same error for every key but memory_max, whose empty
-// line is valid.
 func TestFixMissingStateKey(t *testing.T) {
 	testenv.Clear(t)
 	for _, key := range Keys {
-		for _, variant := range []string{"absent line", "empty value"} {
-			if key == "memory_max" && variant == "empty value" {
-				continue
+		t.Run(key, func(t *testing.T) {
+			err := validateWithLine(t, key, "")
+			want := "missing key: " + key + " (corrupt file)"
+			if err == nil || !strings.HasSuffix(err.Error(), "/state.env: "+want) {
+				t.Errorf("Validate() error = %v, want %q", err, want)
 			}
-			t.Run(key+"/"+variant, func(t *testing.T) {
-				var content strings.Builder
-				for _, line := range strings.SplitAfter(Defaults(), "\n") {
-					if !strings.HasPrefix(line, key+"=") {
-						content.WriteString(line)
-					} else if variant == "empty value" {
-						content.WriteString(key + "=\n")
-					}
-				}
-				path := filepath.Join(t.TempDir(), "state.env")
-				if err := os.WriteFile(path, []byte(content.String()), 0o644); err != nil {
-					t.Fatal(err)
-				}
-				s, err := Read(path)
-				if err != nil {
-					t.Fatalf("Read: %v", err)
-				}
-				err = Validate(path, s)
-				if err == nil {
-					t.Fatal("Validate: want error, got nil")
-				}
-				want := "gubia: " + path + ": missing key: " + key + " (corrupt file)"
-				if err.Error() != want {
-					t.Errorf("Validate() error = %q, want %q", err.Error(), want)
-				}
-			})
-		}
+		})
 	}
 }
 
-// TestFixLoopMaxLogs covers the parity fix: loop_max_logs must be an integer
-// >= 1, instead of bash's bug of crashing with exit 1 on a non-numeric value
-// and silently deleting every log on "0".
+// TestParityEmptyStateValue covers parity with the bash engine on a line with an
+// empty value, which is not an absent key: the three keys that bash checks are
+// out of range, and the run does not check fallback_list. An empty
+// loop_max_logs is TestFixLoopMaxLogs, an empty memory_max is
+// TestParityEmptyMemoryMax.
+func TestParityEmptyStateValue(t *testing.T) {
+	testenv.Clear(t)
+	for key, expected := range map[string]string{
+		"effort_level":  "low|medium|high",
+		"fallback_list": "",
+		"model_index":   "integer >= 0",
+		"thinking":      "true|false",
+	} {
+		t.Run(key, func(t *testing.T) {
+			err := validateWithLine(t, key, key+"=\n")
+			if expected == "" {
+				if err != nil {
+					t.Errorf("Validate: %v, want nil", err)
+				}
+				return
+			}
+			want := "invalid value for " + key + ":  (expected: " + expected + ")"
+			if err == nil || !strings.HasSuffix(err.Error(), "/state.env: "+want) {
+				t.Errorf("Validate() error = %v, want %q", err, want)
+			}
+		})
+	}
+}
+
+// validateWithLine reads and validates the default state with the line of key
+// replaced by line.
+func validateWithLine(t *testing.T, key, line string) error {
+	t.Helper()
+	var content strings.Builder
+	for _, old := range strings.SplitAfter(Defaults(), "\n") {
+		if strings.HasPrefix(old, key+"=") {
+			old = line
+		}
+		content.WriteString(old)
+	}
+	path := filepath.Join(t.TempDir(), "state.env")
+	if err := os.WriteFile(path, []byte(content.String()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Read(path)
+	if err != nil {
+		t.Fatalf("Read: %v", err)
+	}
+	return Validate(path, s)
+}
+
 // TestParityEmptyMemoryMax covers parity with the bash engine on memory_max:
 // an empty value is valid and means no memory limit, while a file without the
 // line is still a corrupt file.
@@ -409,7 +434,8 @@ func TestParityStatePermissions(t *testing.T) {
 
 func TestFixLoopMaxLogs(t *testing.T) {
 	testenv.Clear(t)
-	cases := []string{"0", "-1", "abc", ""}
+	// The last two wrap around to a negative number and to 0.
+	cases := []string{"0", "-1", "abc", "", "9223372036854775808", "18446744073709551616"}
 	for _, value := range cases {
 		t.Run(value, func(t *testing.T) {
 			s := validDefaults()
@@ -418,12 +444,7 @@ func TestFixLoopMaxLogs(t *testing.T) {
 			if err == nil {
 				t.Fatalf("Validate(loop_max_logs=%q): want error, got nil", value)
 			}
-			var want string
-			if value == "" {
-				want = "gubia: state.env: missing key: loop_max_logs (corrupt file)"
-			} else {
-				want = "gubia: state.env: invalid value for loop_max_logs: " + value + " (expected: integer >= 1)"
-			}
+			want := "gubia: state.env: invalid value for loop_max_logs: " + value + " (expected: integer >= 1)"
 			if err.Error() != want {
 				t.Errorf("Validate() error = %q, want %q", err.Error(), want)
 			}
@@ -504,6 +525,25 @@ func TestWriteReplacesOnlyTargetKeyLine(t *testing.T) {
 	}
 }
 
+// A file that cannot be read has no line for the key, as for the `grep` of the
+// bash engine: the same error as a missing key.
+func TestWriteErrorsOnUnreadableFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state.env")
+
+	err := Write(path, "model_index", "1")
+
+	var corrupt *ValidationError
+	if !errors.As(err, &corrupt) {
+		t.Fatalf("Write() error = %v, want a *ValidationError", err)
+	}
+	if want := "gubia: " + path + ": missing key: model_index (corrupt file)"; err.Error() != want {
+		t.Errorf("Write() error = %q, want %q", err.Error(), want)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Errorf("Write created the file: %v", err)
+	}
+}
+
 func TestWriteErrorsOnMissingKey(t *testing.T) {
 	testenv.Clear(t)
 	dir := t.TempDir()
@@ -532,6 +572,112 @@ func TestWriteErrorsOnMissingKey(t *testing.T) {
 	if string(got) != content {
 		t.Errorf("content changed after a failed Write: got %q, want unchanged %q", got, content)
 	}
+}
+
+// TestParityWriteReplacesFile covers parity with the `sed -i` of the bash
+// engine: the new content comes in a new file that takes the place of the path.
+func TestParityWriteReplacesFile(t *testing.T) {
+	testenv.Clear(t)
+	t.Setenv("HOME", t.TempDir())
+	// write returns the path of a default state, in a directory of its own.
+	write := func(t *testing.T) string {
+		path := filepath.Join(t.TempDir(), "state.env")
+		if err := os.WriteFile(path, []byte(Defaults()), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	assertFile := func(t *testing.T, path, content string, mode os.FileMode) {
+		t.Helper()
+		got, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(got) != content {
+			t.Errorf("%s = %q, want %q", path, got, content)
+		}
+		info, err := os.Lstat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Mode() != mode {
+			t.Errorf("%s: mode = %v, want %v", path, info.Mode(), mode)
+		}
+	}
+	assertAlone := func(t *testing.T, path string) {
+		t.Helper()
+		entries, err := os.ReadDir(filepath.Dir(path))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(entries) != 1 {
+			t.Errorf("entries = %v, want only the state", entries)
+		}
+	}
+	rotated := strings.Replace(Defaults(), "model_index=0", "model_index=1", 1)
+
+	for _, mode := range []os.FileMode{0o400, 0o644} {
+		t.Run("keeps the mode "+mode.String(), func(t *testing.T) {
+			path := write(t)
+			if err := os.Chmod(path, mode); err != nil {
+				t.Fatal(err)
+			}
+			if err := Write(path, "model_index", "1"); err != nil {
+				t.Fatalf("Write: %v", err)
+			}
+			assertFile(t, path, rotated, mode)
+			assertAlone(t, path)
+		})
+	}
+	t.Run("a symlink becomes a regular file", func(t *testing.T) {
+		target := write(t)
+		link := filepath.Join(t.TempDir(), "state.env")
+		if err := os.Symlink(target, link); err != nil {
+			t.Fatal(err)
+		}
+		if err := Write(link, "model_index", "1"); err != nil {
+			t.Fatalf("Write: %v", err)
+		}
+		assertFile(t, link, rotated, 0o600)
+		assertFile(t, target, Defaults(), 0o600)
+	})
+	t.Run("a dot dot after a symlink", func(t *testing.T) {
+		path := write(t)
+		sub := filepath.Join(filepath.Dir(path), "sub")
+		if err := os.Mkdir(sub, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		link := filepath.Join(t.TempDir(), "link")
+		if err := os.Symlink(sub, link); err != nil {
+			t.Fatal(err)
+		}
+		if err := Write(link+"/../state.env", "model_index", "1"); err != nil {
+			t.Fatalf("Write: %v", err)
+		}
+		assertFile(t, path, rotated, 0o600)
+	})
+	t.Run("a directory that takes no new file", func(t *testing.T) {
+		if os.Geteuid() == 0 {
+			t.Skip("root writes into a read-only directory")
+		}
+		path := write(t)
+		dir := filepath.Dir(path)
+		if err := os.Chmod(dir, 0o500); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+
+		err := Write(path, "model_index", "1")
+
+		var replace *ReplaceError
+		if !errors.As(err, &replace) {
+			t.Fatalf("Write() error = %v, want a *ReplaceError", err)
+		}
+		if want := "cannot write " + path + ": permission denied"; err.Error() != want {
+			t.Errorf("Write() error = %q, want %q", err.Error(), want)
+		}
+		assertFile(t, path, Defaults(), 0o600)
+	})
 }
 
 // TestWriteThenReadRoundTrip covers tests/state_roundtrip.bats: a value

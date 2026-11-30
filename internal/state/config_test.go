@@ -54,7 +54,7 @@ func TestConfigValidateState(t *testing.T) {
 		"model_index":   {"integer >= 0", []string{"", "-1", "x", " 1"}},
 		"thinking":      {"true|false", []string{"", "yes"}},
 		"memory_max":    {memory, []string{"", "G", "%", "8GB", "8g", "1.5G", "-1", "Infinity"}},
-		"loop_max_logs": {"integer >= 1", []string{"", "0", "00", "-1", "x", "99999999999999999999"}},
+		"loop_max_logs": {"integer >= 1", []string{"", "0", "00", "-1", "x", "9223372036854775808", "18446744073709551616"}},
 	}
 	for _, key := range Keys {
 		for _, value := range invalid[key].values {
@@ -66,11 +66,13 @@ func TestConfigValidateState(t *testing.T) {
 		}
 	}
 	valid := map[string][]string{
-		"effort_level":  {"low", "medium", "high"},
-		"model_index":   {"7"},
-		"thinking":      {"false"},
-		"memory_max":    {"0", "1024", "512K", "512M", "2T", "50%", "infinity"},
-		"loop_max_logs": {"1", "010"},
+		"effort_level": {"low", "medium", "high"},
+		"model_index":  {"7"},
+		"thinking":     {"false"},
+		"memory_max":   {"0", "1024", "512K", "512M", "2T", "50%", "infinity"},
+		// A leading zero does not make it octal here, and a number too large for
+		// 64 bits wraps around, in this case to a positive one.
+		"loop_max_logs": {"1", "010", "08", "99999999999999999999"},
 	}
 	for key, values := range valid {
 		for _, value := range values {

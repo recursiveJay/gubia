@@ -138,10 +138,14 @@ func setEffort(statePath, level string, stderr io.Writer) int {
 	for _, line := range [][2]string{{"effort_level", level}, {"model_index", "0"}} {
 		err := state.Write(statePath, line[0], line[1])
 		var corrupt *state.ValidationError
+		var replace *state.ReplaceError
 		switch {
 		case errors.As(err, &corrupt):
 			fmt.Fprintln(stderr, err)
 			return 2
+		case errors.As(err, &replace):
+			fmt.Fprintf(stderr, "gubia: %v\n", err)
+			return 4
 		case err != nil:
 			fmt.Fprintf(stderr, "gubia: %v\n", err)
 			return 1

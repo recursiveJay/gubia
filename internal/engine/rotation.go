@@ -1,10 +1,10 @@
 package engine
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
-	"strconv"
 
 	"gubia/internal/state"
 )
@@ -74,8 +74,8 @@ func (s *runSetup) changedOnDisk(read state.State) bool {
 // A failure during which the level or the index changed on disk does neither,
 // and leaves the streak as it is: the new values are not overwritten. abort
 // reports that the run ends with exitCode: 3 for an exhausted fallback list, 2
-// for a state.env that cannot take the new index, and 1 for a stop file that
-// cannot be written.
+// for a state.env that cannot take the new index, 4 for one that cannot be
+// replaced, and 1 for a stop file that cannot be written.
 func (s *runSetup) decideRotation(read, st state.State, rc int, stderr io.Writer) (exitCode int, abort bool) {
 	if rc == 0 {
 		s.streak.reset()
@@ -85,10 +85,15 @@ func (s *runSetup) decideRotation(read, st state.State, rc int, stderr io.Writer
 		return 0, false
 	}
 	// The index the iteration used (see guardModelIndex).
-	failed, _ := strconv.Atoi(st.ModelIndex)
+	failed := modelIndex(st.ModelIndex)
 	s.streak.fail(failed)
 	next, err := state.RotateModelIndex(s.statePath, failed, s.catalog.FallbackLen(st.EffortLevel), stderr)
-	if err != nil {
+	var replace *state.ReplaceError
+	switch {
+	case errors.As(err, &replace):
+		fmt.Fprintf(stderr, "gubia: %v\n", err)
+		return 4, true
+	case err != nil:
 		fmt.Fprintln(stderr, err)
 		return 2, true
 	}

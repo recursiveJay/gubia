@@ -90,3 +90,16 @@ send it):
   `SHLVL` of 999 or more. The Go engine passes those four through and does not
   warn; it does rewrite `SHLVL`, `PWD`, `OLDPWD` and `_` as bash does. This
   difference is not among the fixes in `ref/parity.md`.
+- Where the shell or one of its tools reports a failure itself, bash prints that
+  diagnostic: `cd` for a plan directory that cannot be entered, `printf` for a
+  `max_iterations` that does not fit in 64 bits, a redirection for a
+  `state.env` that is missing or unreadable, `grep` for one at the rotation,
+  `sed` for a directory of `state.env` that takes no new file, `((` for a
+  `loop_max_logs` that is not an octal number (`08`: both prune nothing), a
+  redirection for a lock file or a stop file that cannot be written, `mkdir` for
+  a log directory that cannot be created. The Go engine ends with the same exit
+  code and prints only the engine message, or its own wording. This difference is
+  not among the fixes in `ref/parity.md`.
+- A `model_index` that does not fit in 64 bits wraps around in the bash engine,
+  so it can name a model of the list (`18446744073709551617` names the second
+  one). The Go engine takes it as out of range and uses 0, with the warning.

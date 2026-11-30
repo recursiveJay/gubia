@@ -3,6 +3,7 @@ package catalog
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -258,6 +259,46 @@ func TestConfigValidateCatalog(t *testing.T) {
 			},
 		})
 	})
+}
+
+// TestParityConfigValidateHomeSpelling covers parity with the bash engine on
+// the path of a skill: the home is concatenated as it is, so a ".." after a
+// symbolic link is read by the system, and the message names the path unchanged.
+func TestParityConfigValidateHomeSpelling(t *testing.T) {
+	testenv.Clear(t)
+	base := t.TempDir()
+	t.Setenv("HOME", base)
+	home := base + "/home"
+	elsewhere := base + "/elsewhere"
+	for _, dir := range []string{home, elsewhere + "/dir"} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(elsewhere+"/dir", home+"/link"); err != nil {
+		t.Fatal(err)
+	}
+	c := &Catalog{
+		Agents:   map[string]Agent{"fake": {SkillsDir: "~/skills"}},
+		Models:   map[string]Model{"a": {Agent: "fake", Model: "a"}},
+		Fallback: Fallback{Low: []string{"a"}, Medium: []string{"a"}, High: []string{"a"}},
+	}
+
+	spelled := home + "/link/.."
+	want := []string{
+		"gubia: config validate: skill gubia not installed in the harness for fake (expected: " +
+			spelled + "/skills/gubia/SKILL.md)",
+		"gubia: config validate: skill judge not installed in the harness for fake (expected: " +
+			spelled + "/skills/judge/SKILL.md)",
+	}
+	if got := c.ValidateConfig("low", spelled); !slices.Equal(got, want) {
+		t.Errorf("problems = %q, want %q", got, want)
+	}
+	// The system takes the ".." from the target of the link.
+	installValidateSkills(t, elsewhere, "~/skills")
+	if got := c.ValidateConfig("low", spelled); len(got) != 0 {
+		t.Errorf("problems = %q, want none", got)
+	}
 }
 
 func TestConfigValidateExpandHome(t *testing.T) {

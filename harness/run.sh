@@ -10,10 +10,11 @@
 #                               mismatch in each compared item (selftest.sh)
 #
 # The scenarios of a group are in scenarios/GROUP.sh, which defines their
-# functions and calls `harness_scenario` for each one.
+# functions and calls `harness_scenario` or `harness_difference` for each one.
+# common.sh holds what the groups share to prepare a repo.
 #
-# Exit 0 when every scenario that ran matches, or the self-test passes; 1 when a
-# scenario differs; 2 on a wrong command line or when the harness cannot run,
+# Exit 0 when every scenario that ran matches or shows its known difference, or
+# the self-test passes; 1 when a scenario fails; 2 on a wrong command line or when the harness cannot run,
 # which includes a selected group with no scenarios: a run that compares nothing
 # does not pass.
 set -euo pipefail
@@ -21,6 +22,8 @@ set -euo pipefail
 harness_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 # shellcheck source-path=SCRIPTDIR source=driver.sh
 source "$harness_dir/driver.sh"
+# shellcheck source-path=SCRIPTDIR source=common.sh
+source "$harness_dir/common.sh"
 
 groups=(cli loop rotation invocation process)
 

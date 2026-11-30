@@ -3,8 +3,10 @@
 package state
 
 import (
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -32,10 +34,9 @@ type State struct {
 	Thinking     string
 	MemoryMax    string
 	LoopMaxLogs  string
-	// MemoryMaxEmpty reports a memory_max line with an empty value, which
-	// means no memory limit. It is false when the file has no such line, so
-	// that Validate can tell both cases apart.
-	MemoryMaxEmpty bool
+	// Absent reports, for each key of Keys by its position, that the file has
+	// no line for it. Validate tells it apart from a line with an empty value.
+	Absent [6]bool
 }
 
 // Defaults is the content Ensure writes for a missing state.env, matching the
@@ -90,16 +91,19 @@ func Read(path string) (State, error) {
 	if err != nil {
 		return State{}, err
 	}
-	memoryMax, hasMemoryMax := values["memory_max"]
-	return State{
-		EffortLevel:    values["effort_level"],
-		FallbackList:   values["fallback_list"],
-		ModelIndex:     values["model_index"],
-		Thinking:       values["thinking"],
-		MemoryMax:      memoryMax,
-		LoopMaxLogs:    values["loop_max_logs"],
-		MemoryMaxEmpty: hasMemoryMax && memoryMax == "",
-	}, nil
+	s := State{
+		EffortLevel:  values["effort_level"],
+		FallbackList: values["fallback_list"],
+		ModelIndex:   values["model_index"],
+		Thinking:     values["thinking"],
+		MemoryMax:    values["memory_max"],
+		LoopMaxLogs:  values["loop_max_logs"],
+	}
+	for i, key := range Keys {
+		_, present := values[key]
+		s.Absent[i] = !present
+	}
+	return s, nil
 }
 
 // readValues returns the keys of the closed set that path has, each with its
@@ -149,26 +153,19 @@ func die(path, key, value, expected string) error {
 // Two fixes over the bash engine (vault/migration-go/ref/parity.md):
 //   - `state_read` starts every value empty on each re-read (Read already
 //     does this: a key absent from the file reads as ""), and any of the
-//     six keys being absent is invalid here, named in Keys order. An empty
-//     value is invalid too, except for memory_max, where an empty line is
-//     valid and means no memory limit, as in the bash engine. The bash
+//     six keys being absent is invalid here, named in Keys order. The bash
 //     engine only validates presence implicitly through the 3 keys it
-//     range-checks, silently keeping a stale value for the other 3.
+//     range-checks, silently keeping a stale value for the other 3. A line
+//     with an empty value is not an absent key: only a range check rejects
+//     it.
 //   - `loop_max_logs` must be an integer >= 1: the bash engine never
 //     validates it in this abortive path, so a non-numeric value crashes
 //     the log pruner with exit 1 and "0" deletes every log instead of being
-//     rejected.
+//     rejected. A number too large for 64 bits wraps around, as in bash, and
+//     counts as what is left.
 func Validate(path string, s State) error {
-	values := map[string]string{
-		"effort_level":  s.EffortLevel,
-		"fallback_list": s.FallbackList,
-		"model_index":   s.ModelIndex,
-		"thinking":      s.Thinking,
-		"memory_max":    s.MemoryMax,
-		"loop_max_logs": s.LoopMaxLogs,
-	}
-	for _, key := range Keys {
-		if values[key] == "" && !(key == "memory_max" && s.MemoryMaxEmpty) {
+	for i, key := range Keys {
+		if s.Absent[i] {
 			return dieMissing(path, key)
 		}
 	}
@@ -213,8 +210,7 @@ func inDomain(key, value string) (expected string, ok bool) {
 	case "model_index":
 		return "integer >= 0", isNonNegativeInt(value)
 	case "loop_max_logs":
-		n, err := strconv.Atoi(value)
-		return "integer >= 1", isNonNegativeInt(value) && err == nil && n >= 1
+		return "integer >= 1", isNonNegativeInt(value) && wrappedDecimal(value) >= 1
 	}
 	panic("state: no domain for key " + key)
 }
@@ -234,26 +230,102 @@ func isNonNegativeInt(value string) bool {
 	return true
 }
 
+// wrappedDecimal reads digits as a decimal number the way the bash engine's
+// `$((10#...))` does: one too large for 64 bits wraps around.
+func wrappedDecimal(digits string) int64 {
+	var n int64
+	for _, digit := range []byte(digits) {
+		n = n*10 + int64(digit-'0')
+	}
+	return n
+}
+
+// ReplaceError reports a state.env that cannot be replaced by its new content,
+// where the `sed -i` of the bash engine fails: exit 4 for the caller.
+type ReplaceError struct {
+	path string
+	err  error
+}
+
+func (e *ReplaceError) Error() string {
+	return fmt.Sprintf("cannot write %s: %v", e.path, e.err)
+}
+
+// Unwrap returns the cause.
+func (e *ReplaceError) Unwrap() error { return e.err }
+
 // Write performs the surgical single-key write of the bash engine's
 // state_set: every line starting with "key=" is replaced with "key=value",
 // every other byte of the file (comments, other keys, a missing final
 // newline) is left untouched. It errors, naming the missing key, when no
 // line of the file starts with "key=" — the same corrupt-file class as
-// Validate, mapped by the caller to exit 2.
+// Validate, mapped by the caller to exit 2. A file that cannot be read is the
+// same error: no line of it is found, as by the `grep` of the bash engine.
+//
+// As `sed -i`, it does not write into the file: it puts a new one, with the
+// same permissions, in its place. A read-only file is replaced all the same, a
+// symlink becomes a regular file and its target keeps the old content, and a
+// reader never sees the file half written. A directory that does not take the
+// new file is a *ReplaceError.
 func Write(path, key, value string) error {
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return fmt.Errorf("cannot read %s: %w", path, err)
+		return dieMissing(path, key)
 	}
 	pattern := regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(key) + `=.*`)
 	if !pattern.Match(data) {
 		return dieMissing(path, key)
 	}
 	replaced := pattern.ReplaceAll(data, []byte(key+"="+value))
-	if err := os.WriteFile(path, replaced, 0o644); err != nil {
-		return fmt.Errorf("cannot write %s: %w", path, err)
+	if err := replaceFile(path, replaced); err != nil {
+		// The cause without the name of the temporary file.
+		var onPath *fs.PathError
+		var onLink *os.LinkError
+		switch {
+		case errors.As(err, &onPath):
+			err = onPath.Err
+		case errors.As(err, &onLink):
+			err = onLink.Err
+		}
+		return &ReplaceError{path: path, err: err}
 	}
 	return nil
+}
+
+// replaceFile renames over path a new file of its directory that holds data and
+// has the permissions of the file that path leads to.
+func replaceFile(path string, data []byte) (err error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	// Not filepath.Dir: it would resolve a ".." by its text, which is wrong
+	// after a symbolic link.
+	dir := "."
+	if slash := strings.LastIndexByte(path, '/'); slash >= 0 {
+		dir = path[:slash+1]
+	}
+	file, err := os.CreateTemp(dir, "state.env.*")
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			// The error that is returned is the one that matters.
+			_ = os.Remove(file.Name())
+		}
+	}()
+	_, err = file.Write(data)
+	if err == nil {
+		err = file.Chmod(info.Mode().Perm())
+	}
+	if closeErr := file.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return err
+	}
+	return os.Rename(file.Name(), path)
 }
 
 // RotateModelIndex performs the circular rotation of model_index within the

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"strings"
 	"syscall"
@@ -48,10 +49,12 @@ type runSetup struct {
 	plan    plan.Plan
 	catalog *catalog.Catalog
 	lock    *Lock
-	// maxIterations is at least 1, unless the argument does not fit in 64 bits.
+	// maxIterations is at least 1, unless maxOverflows.
 	maxIterations int64
-	systemdRun    bool
-	logsDir       string
+	// maxOverflows reports a maximum of iterations that does not fit in 64 bits.
+	maxOverflows bool
+	systemdRun   bool
+	logsDir      string
 	// statePath is the local state, as the request spells it.
 	statePath string
 	// logSeq is the highest sequence number of the log sets on disk.
@@ -83,7 +86,7 @@ func setupRun(request RunRequest, warnings io.Writer) (*runSetup, error) {
 	if info, err := os.Stat(p.Path); err != nil || !info.Mode().IsRegular() {
 		return nil, usageError(fmt.Errorf("gubia: run: plan does not exist: %s", p.Path))
 	}
-	maxIterations, err := parseMaxIterations(request.MaxIterations)
+	maxIterations, maxOverflows, err := parseMaxIterations(request.MaxIterations)
 	if err != nil {
 		return nil, usageError(err)
 	}
@@ -111,6 +114,7 @@ func setupRun(request RunRequest, warnings io.Writer) (*runSetup, error) {
 		catalog:       c,
 		lock:          lock,
 		maxIterations: maxIterations,
+		maxOverflows:  maxOverflows,
 		systemdRun:    systemdRun,
 		logsDir:       logsDir,
 		logSeq:        inferLogSeq(logsDir),
@@ -125,20 +129,21 @@ func usageError(err error) *SetupError {
 
 // parseMaxIterations accepts a positive integer with no sign and no leading
 // zero. A number too large for 64 bits wraps around, as in the arithmetic of
-// bash.
-func parseMaxIterations(argument string) (int64, error) {
+// bash, and is reported as overflows.
+func parseMaxIterations(argument string) (n int64, overflows bool, err error) {
 	if argument == "" {
-		return defaultMaxIterations, nil
+		return defaultMaxIterations, false, nil
 	}
 	if argument[0] == '0' || strings.Trim(argument, "0123456789") != "" {
-		return 0, fmt.Errorf("gubia: run: invalid max_iterations (%s): expected a positive integer "+
+		return 0, false, fmt.Errorf("gubia: run: invalid max_iterations (%s): expected a positive integer "+
 			"(usage: gubia run <path-to-plan> [max_iterations])", argument)
 	}
-	var n int64
 	for _, digit := range []byte(argument) {
-		n = n*10 + int64(digit-'0')
+		value := int64(digit - '0')
+		overflows = overflows || n > (math.MaxInt64-value)/10
+		n = n*10 + value
 	}
-	return n, nil
+	return n, overflows, nil
 }
 
 // loadCatalog loads the catalog at path, which has to be a regular file or a

@@ -3,6 +3,7 @@ package engine
 import (
 	"bytes"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -211,30 +212,157 @@ func TestRotationStreakIsPerRun(t *testing.T) {
 	}
 }
 
-// A state.env that cannot take the new index ends the run with exit 2, without a
-// stop file.
+// A state.env that cannot take the new index ends the run without a stop file:
+// exit 2, or 4 when the file cannot be replaced, as the `sed -i` of the bash
+// engine.
 func TestRotationStateUnwritable(t *testing.T) {
 	cases := []struct {
-		name, command, wantMessage string
+		name, command string
+		wantCode      int
+		wantMessage   string
 	}{
-		{"no model_index line", "sed -i '/^model_index=/d' .gubia/state.env; exit 1", "missing key: model_index"},
-		{"no file", "rm .gubia/state.env; exit 1", "cannot read "},
+		{"no model_index line", "sed -i '/^model_index=/d' .gubia/state.env; exit 1", 2, "missing key: model_index"},
+		{"no file", "rm .gubia/state.env; exit 1", 2, "missing key: model_index"},
+		{"read-only directory", "chmod 500 .gubia; exit 1", 4, "cannot write .gubia/state.env: permission denied"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			if c.wantCode == 4 && os.Geteuid() == 0 {
+				t.Skip("root writes into a read-only directory")
+			}
 			planPath, _ := rotationRepo(t, defaultState(), []string{c.command})
+			// Restored for the removal of the temporary directory. The error
+			// of a case that removed the directory does not matter.
+			state, err := filepath.Abs(".gubia")
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.Chmod(state, 0o700) })
 
 			var stderr bytes.Buffer
 			code := Run(RunRequest{PlanPath: planPath, MaxIterations: "3"}, &stderr)
 
-			if code != 2 {
-				t.Errorf("code = %d, want 2", code)
+			if code != c.wantCode {
+				t.Errorf("code = %d, want %d", code, c.wantCode)
 			}
 			if !strings.Contains(stderr.String(), c.wantMessage) {
 				t.Errorf("stderr = %q, want it to mention %q", stderr.String(), c.wantMessage)
 			}
 			if exists("stop.md") {
 				t.Error("stop.md was written")
+			}
+		})
+	}
+}
+
+// TestParityModelIndexOctal covers parity with the bash engine on a model_index
+// with a leading zero, which it reads as an octal number.
+func TestParityModelIndexOctal(t *testing.T) {
+	cases := []struct {
+		digits string
+		want   int
+	}{
+		{"0", 0},
+		{"00", 0},
+		{"2", 2},
+		{"10", 10},
+		{"010", 8},
+		{"0017", 15},
+		{"08", math.MaxInt},
+		{"99999999999999999999", math.MaxInt},
+	}
+	for _, c := range cases {
+		if got := modelIndex(c.digits); got != c.want {
+			t.Errorf("modelIndex(%q) = %d, want %d", c.digits, got, c.want)
+		}
+	}
+
+	t.Run("a run uses and rotates the octal index", func(t *testing.T) {
+		content := strings.Replace(defaultState(), "model_index=0", "model_index=02", 1)
+		planPath, models := rotationRepo(t, content, []string{"exit 1", "exit 0"})
+
+		var stderr bytes.Buffer
+		code := Run(RunRequest{PlanPath: planPath, MaxIterations: "2"}, &stderr)
+
+		if code != 0 || strings.Contains(stderr.String(), "out of range") {
+			t.Errorf("code = %d, want 0 and no warning; stderr = %q", code, stderr.String())
+		}
+		if got := strings.Join(strings.Fields(readFile(t, models)), " "); got != "m2 m0" {
+			t.Errorf("invoked models = %q, want %q", got, "m2 m0")
+		}
+	})
+}
+
+// TestParityStateUnreadableOnReread covers parity with the bash engine on a
+// state.env that cannot be read again after an iteration: exit 1, as the
+// redirection that fails there.
+func TestParityStateUnreadableOnReread(t *testing.T) {
+	cases := []struct{ name, command string }{
+		{"no file", "rm .gubia/state.env"},
+		{"no permission", "chmod 000 .gubia/state.env"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if c.name == "no permission" && os.Geteuid() == 0 {
+				t.Skip("root reads a file without permissions")
+			}
+			planPath, models := rotationRepo(t, defaultState(), []string{c.command})
+
+			var stderr bytes.Buffer
+			code := Run(RunRequest{PlanPath: planPath, MaxIterations: "3"}, &stderr)
+
+			if code != 1 {
+				t.Errorf("code = %d, want 1", code)
+			}
+			if want := "gubia: cannot read .gubia/state.env: "; !strings.Contains(stderr.String(), want) {
+				t.Errorf("stderr = %q, want it to mention %q", stderr.String(), want)
+			}
+			if got := strings.Join(strings.Fields(readFile(t, models)), " "); got != "m0" {
+				t.Errorf("invoked models = %q, want %q", got, "m0")
+			}
+		})
+	}
+}
+
+// TestParityMaxIterationsOverflow covers parity with the bash engine on a
+// maximum of iterations that does not fit in 64 bits: it wraps around, and the
+// message that names it, with the largest number that fits, ends in exit 1.
+func TestParityMaxIterationsOverflow(t *testing.T) {
+	const largest = "9223372036854775807"
+	cases := []struct {
+		name, maxIterations string
+		stop                bool
+		wantCode, wantRuns  int
+		wantMessage         string
+	}{
+		{"wraps to one", "18446744073709551617", false, 1, 1, "max_iterations reached (" + largest + ")"},
+		{"wraps to a negative", "9223372036854775808", false, 1, 0, "max_iterations reached (" + largest + ")"},
+		{"stop file", "18446744073709551617", true, 1, 0, "at iteration 1 of " + largest + " "},
+		{"largest that fits", largest, true, 0, 0, "at iteration 1 of " + largest + " "},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			planPath, models := rotationRepo(t, defaultState(), []string{"exit 0"})
+			if c.stop {
+				writeFile(t, "stop.md", "")
+			}
+
+			var stderr bytes.Buffer
+			code := Run(RunRequest{PlanPath: planPath, MaxIterations: c.maxIterations}, &stderr)
+
+			if code != c.wantCode {
+				t.Errorf("code = %d, want %d", code, c.wantCode)
+			}
+			if !strings.Contains(stderr.String(), c.wantMessage) {
+				t.Errorf("stderr = %q, want it to mention %q", stderr.String(), c.wantMessage)
+			}
+			// One line per invocation. With none, there is no file.
+			data, err := os.ReadFile(models)
+			if err != nil && !os.IsNotExist(err) {
+				t.Fatal(err)
+			}
+			if got := strings.Count(string(data), "\n"); got != c.wantRuns {
+				t.Errorf("invocations = %d, want %d", got, c.wantRuns)
 			}
 		})
 	}

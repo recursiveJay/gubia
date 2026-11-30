@@ -57,6 +57,31 @@ func assertEntries(t *testing.T, dir string, want []string) {
 	}
 }
 
+// The limits are those that the bash engine's `(( ))` reads from each value.
+func TestLogsLimit(t *testing.T) {
+	tests := []struct {
+		value string
+		keep  int
+		ok    bool
+	}{
+		{value: "1", keep: 1, ok: true},
+		{value: "20", keep: 20, ok: true},
+		{value: "010", keep: 8, ok: true},
+		{value: "0010", keep: 8, ok: true},
+		{value: "08"},
+		{value: "019"},
+		{value: "18446744073709551618", keep: 2, ok: true},
+		// 2^64 in octal, which wraps around to 0.
+		{value: "02000000000000000000000"},
+	}
+	for _, test := range tests {
+		keep, ok := logLimit(test.value)
+		if ok != test.ok || ok && keep != test.keep {
+			t.Errorf("logLimit(%q) = %d, %t, want %d, %t", test.value, keep, ok, test.keep, test.ok)
+		}
+	}
+}
+
 // The first four cases are those of tests/run_prune_logs.bats.
 func TestLogsPrune(t *testing.T) {
 	at := func(hour int) time.Time { return time.Date(2026, 9, 18, hour, 0, 0, 0, time.UTC) }

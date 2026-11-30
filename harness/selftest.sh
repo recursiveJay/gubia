@@ -3,8 +3,9 @@
 #
 # selftest.sh — proves that the driver reports a matching scenario as `match`, a
 # forced mismatch in each compared item, and a forced mismatch in only what the
-# agents receive. `run.sh --self-test` sources it after `harness_init`; a check
-# that fails ends the run with exit 1.
+# agents receive, and that it accepts a known difference only as declared.
+# `run.sh --self-test` sources it after `harness_init`; a check that fails ends
+# the run with exit 1.
 
 # Writes a one-task plan and a state at the high level, with the memory limit off
 # and `thinking` set to $1.
@@ -103,5 +104,60 @@ for side in bash go; do
   [[ "$(ls "$harness_last/$side/obs/argv")" == 1 ]] || fail "$side: not exactly one invocation"
 done
 ((harness_failures == 2)) || fail 'the record mismatch did not count as a failure'
+
+# The Go side makes one more call, which fails: exit and stderr differ. The
+# first call leaves the same state on both sides.
+known_difference() {
+  engine
+  [[ "$side" == bash ]] || engine run
+}
+
+no_difference() {
+  engine
+}
+
+expected_sides() {
+  harness_expect bash exit 0
+  harness_expect go exit 0 2
+  harness_expect go stderr 'gubia: run: missing plan path (usage: gubia run <plan-path> [max-iterations])'
+}
+
+other_sides() {
+  harness_expect go exit 0 1
+}
+
+# The scenario $1 of `harness_difference` has to count $2 failures, 0 or 1.
+check_difference() {
+  local before=$harness_failures failures="$2" name="$1"
+  shift 2
+  harness_difference "$name" "$@" >"$report"
+  cat "$report"
+  ((harness_failures - before == failures)) || fail "$name: expected $failures failures"
+}
+
+check_difference known 0 known_difference expected_sides 'a label' exit stderr
+[[ "$(cat "$report")" == 'known: a label [exit stderr]' ]] || fail 'the known difference was not named'
+check_difference unmet-check 1 known_difference other_sides 'a label' exit stderr
+check_difference fewer-items 1 known_difference expected_sides 'a label' exit
+check_difference more-items 1 known_difference expected_sides 'a label' exit stdout stderr
+check_difference vanished 1 no_difference expected_sides 'a label' exit stderr
+
+# The lines that only the bash side has. The scenario above is turned around.
+bash_has_more() {
+  engine
+  [[ "$side" == go ]] || engine run
+}
+
+named_line() {
+  harness_expect_bash_lines 'gubia: run: missing plan path (usage: gubia run <plan-path> [max-iterations])'
+}
+
+unnamed_line() {
+  harness_expect_bash_lines 'another line'
+}
+
+check_difference extra-line 0 bash_has_more named_line 'a label' exit stderr
+check_difference wrong-line 1 bash_has_more unnamed_line 'a label' exit stderr
+check_difference go-has-more 1 known_difference named_line 'a label' exit stderr
 
 printf 'self-test: passed\n'
