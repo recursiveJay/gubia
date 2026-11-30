@@ -13,10 +13,10 @@
 # the copy, and any future effect of the loop falls outside the
 # controlled tree.
 #
-# It exercises the BINARY dispatched from `main` (`cmd_config_validate`
-# sources the catalog in its scope and walks the fallback list of the
-# active level), with a temporary `HOME` where the gubia/judge skills are
-# installed — without touching the machine's real skills.
+# It exercises the BINARY dispatched from `main` (`config validate`
+# loads the catalog and walks the fallback list of the active level), with
+# a temporary `HOME` where the gubia/judge skills are installed — without
+# touching the machine's real skills.
 
 load isolation
 

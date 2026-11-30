@@ -12,9 +12,7 @@
 # directory and then runs the bats suite. `-count=1` skips the Go test cache,
 # which does not see the files that a subprocess of a test reads.
 #
-# bats runs twice: the files in `bash_files`, not yet converted to the Go engine,
-# get the bash script as `GUBIA_BIN`; every other file gets the built binary.
-# The second run happens even if the first one fails.
+# Every bats file gets the built binary as `GUBIA_BIN`.
 test:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -22,20 +20,7 @@ test:
     build="$(mktemp -d)"
     trap 'rm -rf "$build"' EXIT
     go build -o "$build/gubia" ./cmd/gubia
-
-    bash_files=()
-    go_files=()
-    for file in tests/*.bats; do
-        [[ " ${bash_files[*]} " == *" $file "* ]] || go_files+=("$file")
-    done
-
-    status=0
-    GUBIA_BIN="$build/gubia" tests/vendor/bats-core/bin/bats "${go_files[@]}" || status=1
-    # bats rejects a run with no files.
-    if ((${#bash_files[@]})); then
-        GUBIA_BIN="$PWD/gubia" tests/vendor/bats-core/bin/bats "${bash_files[@]}" || status=1
-    fi
-    exit "$status"
+    GUBIA_BIN="$build/gubia" tests/vendor/bats-core/bin/bats tests/*.bats
 
 # Runs shellcheck over the repo's bash scripts (none vendored).
 # `xargs -r` avoids failing when there's no *.sh script yet.
