@@ -28,7 +28,18 @@ func Run(request RunRequest, stderr io.Writer) int {
 	// `${...}` references).
 	os.Setenv("GUBIA_ROOT", setup.plan.Root)
 	os.Setenv("GUBIA_PLAN", setup.plan.Rel())
+	fillOverride("GUBIA_STATE_ENV", state.DefaultPath)
+	fillOverride("GUBIA_AGENTS_TOML", catalog.Resolve())
 	return setup.loop(stderr)
+}
+
+// fillOverride gives the path to an override that is in the environment but
+// empty, which means that path: the bash engine assigns it to the variable, so
+// the agent gets it. A variable that is not in the environment stays out.
+func fillOverride(name, path string) {
+	if value, found := os.LookupEnv(name); found && value == "" {
+		os.Setenv(name, path)
+	}
 }
 
 // exportState sets the 6 keys of st in the engine's own environment, as the

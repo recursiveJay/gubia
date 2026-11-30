@@ -224,6 +224,44 @@ func TestIterationExportsRootPlanAndState(t *testing.T) {
 	}
 }
 
+// An override that is exported but empty reaches the agent with the path that
+// it means, and one that is not exported stays out.
+func TestIterationEmptyOverrides(t *testing.T) {
+	for _, exported := range []bool{true, false} {
+		t.Run(fmt.Sprintf("exported %t", exported), func(t *testing.T) {
+			planPath, records := iterationRepo(t, iterationCatalog, defaultState())
+			if err := os.Mkdir("config", 0o700); err != nil {
+				t.Fatal(err)
+			}
+			writeFile(t, "config/agents.toml", iterationCatalog)
+			want := map[string]string{
+				"GUBIA_STATE_ENV":   ".gubia/state.env",
+				"GUBIA_AGENTS_TOML": "config/agents.toml",
+			}
+			for name := range want {
+				// Setenv restores the variable after the test, also an unset one.
+				t.Setenv(name, "")
+				if !exported {
+					os.Unsetenv(name)
+				}
+			}
+
+			var stderr bytes.Buffer
+			if code := Run(RunRequest{PlanPath: planPath, MaxIterations: "1"}, &stderr); code != 0 {
+				t.Fatalf("code = %d, want 0; stderr: %s", code, stderr.String())
+			}
+
+			got := environment(nulList(t, filepath.Join(records, "1", "env")))
+			for name, path := range want {
+				value, found := got[name]
+				if found != exported || (exported && value != path) {
+					t.Errorf("%s = %q (found %t), want %q (found %t)", name, value, found, path, exported)
+				}
+			}
+		})
+	}
+}
+
 // An agent CLI that is not on the PATH ends the run with exit 2, naming the
 // cause, without rotating.
 func TestIterationLaunchFailure(t *testing.T) {
@@ -237,7 +275,7 @@ func TestIterationLaunchFailure(t *testing.T) {
 	if code != 2 {
 		t.Errorf("code = %d, want 2", code)
 	}
-	if !strings.Contains(stderr.String(), "cannot launch the agent") {
+	if !strings.Contains(stderr.String(), "agent is not executable or not found (exit 127)") {
 		t.Errorf("stderr = %q, want it to mention the launch failure", stderr.String())
 	}
 }

@@ -24,6 +24,33 @@ done
 exit 99
 `
 
+// A `systemd-run` that cannot be executed is detected, as by the bash engine, and
+// then fails the launch.
+func TestMemoryLimitNotExecutable(t *testing.T) {
+	f := newFixture(t)
+	writeFile(t, filepath.Join(f.bin, "systemd-run"), "")
+	f.launch.MemoryMax = "8G"
+
+	var warnings bytes.Buffer
+	t.Run("detection", func(t *testing.T) {
+		t.Setenv("PATH", f.bin)
+		f.launch.SystemdRun = DetectSystemdRun(f.launch.MemoryMax, &warnings)
+	})
+	if !f.launch.SystemdRun || warnings.Len() != 0 {
+		t.Fatalf("detected = %t, warnings = %q", f.launch.SystemdRun, &warnings)
+	}
+	t.Setenv("PATH", f.bin)
+
+	agent, err := f.launch.Start()
+	if err == nil {
+		_ = agent.cmd.Wait()
+		t.Fatal("the launch succeeded")
+	}
+	if want := "(exit 126): invocation CLI: " + f.launch.Invocation.Argv[0]; !strings.Contains(err.Error(), want) {
+		t.Errorf("error = %q, want it to hold %q", err, want)
+	}
+}
+
 // stubSystemdRun puts the stub ahead of the real `systemd-run` on the PATH and
 // returns the file that receives its argv.
 func stubSystemdRun(t *testing.T, f *fixture) string {

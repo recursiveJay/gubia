@@ -56,6 +56,28 @@ agent_hook() {
   done
 }
 
+# Fails unless the agent of this side has been invoked $1 times.
+expect_invocations_here() {
+  [[ -d "$side_dir/records/$1" && ! -e "$side_dir/records/$(($1 + 1))" ]]
+}
+
+# Replaces the fallback list of the level $1 in the catalog of the side with the
+# models that follow.
+set_fallback() {
+  local level="$1" items
+  shift
+  if [[ "$side" == bash ]]; then
+    sed -i "/^declare -ra GUBIA_FALLBACK_${level^^}=(\$/,/^)\$/c\\declare -ra GUBIA_FALLBACK_${level^^}=($*)" \
+      config/agents.sh
+    grep -qxF "declare -ra GUBIA_FALLBACK_${level^^}=($*)" config/agents.sh
+  else
+    items=''
+    (($# == 0)) || items="$(printf '"%s", ' "$@")"
+    sed -i "s/^$level *= \[.*\]\$/$level = [${items%, }]/" config/agents.toml
+    grep -qxF "$level = [${items%, }]" config/agents.toml
+  fi
+}
+
 # Writes to stdout every entry under `.gubia/` with its type and mode, and
 # whether the lock of `plan/plan.md` is free.
 list_gubia() {
@@ -63,6 +85,29 @@ list_gubia() {
   if [[ -f .gubia/plan-plan.md.lock ]] && flock -n .gubia/plan-plan.md.lock true; then
     printf 'lock free\n' >>"$obs/stdout"
   fi
+}
+
+# Writes to stdout every entry of the logs with its type and mode and, but for
+# the prompts, the content of each file.
+show_logs() {
+  local file
+  for file in .gubia/logs/*; do
+    printf '== %s: %s\n' "$file" "$(stat -c '%F, mode %a' -- "$file")"
+    if [[ -f "$file" && "$file" != *.prompt ]]; then
+      cat -- "$file" 2>/dev/null || printf '(cannot be read)'
+      printf '\n== end\n'
+    fi
+  done >>"$obs/stdout"
+}
+
+# A fallback list with the four agents, and every one of them fails: one
+# invocation of each, in order. The state is at the level `medium`.
+all_agents() {
+  set_fallback medium codex-medium claude-medium omp-medium devin-medium
+  engine_env+=(FAKE_CLI_EXIT_CODE=1)
+  engine run "${1:-plan/plan.md}" 4
+  expect_exit 3
+  expect_invocations_here 4
 }
 
 max_reached() {

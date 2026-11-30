@@ -159,6 +159,16 @@ func TestSignal(t *testing.T) {
 		{"SIGHUP during the group shutdown", syscall.SIGHUP, duringShutdown},
 		{"SIGINT during the group shutdown", syscall.SIGINT, duringShutdown},
 		{"SIGTERM during the group shutdown", syscall.SIGTERM, duringShutdown},
+		// Signals that the Go runtime would ignore or turn into a crash.
+		{"SIGUSR1 during the agent", syscall.SIGUSR1, duringAgent},
+		{"SIGUSR2 during the agent", syscall.SIGUSR2, duringAgent},
+		{"SIGALRM during the agent", syscall.SIGALRM, duringAgent},
+		{"SIGPIPE during the agent", syscall.SIGPIPE, duringAgent},
+		{"SIGABRT during the agent", syscall.SIGABRT, duringAgent},
+		{"SIGSEGV during the agent", syscall.SIGSEGV, duringAgent},
+		{"SIGXCPU during the agent", syscall.SIGXCPU, duringAgent},
+		{"SIGUSR1 between Start and Wait", syscall.SIGUSR1, beforeWait},
+		{"SIGUSR1 during the group shutdown", syscall.SIGUSR1, duringShutdown},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -191,6 +201,12 @@ func TestSignal(t *testing.T) {
 			assertGroupGone(t, pgid)
 			if !exists(filepath.Join(e.dir, "term")) {
 				t.Error("the grandchild got no SIGTERM")
+			}
+			// A signal during the shutdown starts it again.
+			if tc.when == duringShutdown {
+				if got := readFile(t, filepath.Join(e.dir, "term")); got != "TERM\nTERM\n" {
+					t.Errorf("the grandchild got %q, want two SIGTERM", got)
+				}
 			}
 			if tc.when != duringShutdown {
 				if got := readFile(t, filepath.Join(e.dir, "agent.term")); got != "TERM\n" {

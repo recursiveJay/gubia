@@ -97,9 +97,17 @@ send it):
   `sed` for a directory of `state.env` that takes no new file, `((` for a
   `loop_max_logs` that is not an octal number (`08`: both prune nothing), a
   redirection for a lock file or a stop file that cannot be written, `mkdir` for
-  a log directory that cannot be created. The Go engine ends with the same exit
-  code and prints only the engine message, or its own wording. This difference is
-  not among the fixes in `ref/parity.md`.
+  a log directory that cannot be created, `cat` for a console file that cannot be
+  read, and the report of a job for an agent that a signal kills, also one that
+  the engine kills with SIGKILL, which bash does not always print. The Go engine
+  ends with the same exit code and prints only the engine message, or its own
+  wording. This difference is not among the fixes in `ref/parity.md`.
 - A `model_index` that does not fit in 64 bits wraps around in the bash engine,
   so it can name a model of the list (`18446744073709551617` names the second
   one). The Go engine takes it as out of range and uses 0, with the warning.
+- An engine started with a signal other than SIGHUP and SIGINT ignored, such as
+  SIGTERM, dies by that signal in Go, which cannot know that it was ignored, and
+  the agent gets its default; the bash engine and its agent keep ignoring it.
+  Between two iterations, the Go engine also takes the signals other than HUP,
+  INT and TERM as its runtime does, and never ends on SIGPROF. This difference is
+  not among the fixes in `ref/parity.md`.

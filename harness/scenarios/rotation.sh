@@ -39,28 +39,6 @@ link_engine() {
   ln -s "$binary" "$bin/gubia"
 }
 
-# Fails unless the agent of this side has been invoked $1 times.
-expect_invocations_here() {
-  [[ -d "$side_dir/records/$1" && ! -e "$side_dir/records/$(($1 + 1))" ]]
-}
-
-# Replaces the fallback list of the level $1 in the catalog of the side with the
-# models that follow.
-set_fallback() {
-  local level="$1" items
-  shift
-  if [[ "$side" == bash ]]; then
-    sed -i "/^declare -ra GUBIA_FALLBACK_${level^^}=(\$/,/^)\$/c\\declare -ra GUBIA_FALLBACK_${level^^}=($*)" \
-      config/agents.sh
-    grep -qxF "declare -ra GUBIA_FALLBACK_${level^^}=($*)" config/agents.sh
-  else
-    items=''
-    (($# == 0)) || items="$(printf '"%s", ' "$@")"
-    sed -i "s/^$level *= \[.*\]\$/$level = [${items%, }]/" config/agents.toml
-    grep -qxF "$level = [${items%, }]" config/agents.toml
-  fi
-}
-
 # A state.env of the side, as the observations have it, with the lines given.
 expect_state_lines() {
   local side="$1"

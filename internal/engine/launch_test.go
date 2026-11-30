@@ -2,6 +2,7 @@ package engine
 
 import (
 	"errors"
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -352,33 +353,47 @@ func TestLaunchFailures(t *testing.T) {
 	cases := []struct {
 		name   string
 		change func(t *testing.T, f *fixture)
+		// code is the exit code that the error names for a command that cannot be
+		// executed, or 0 for a launch that fails before.
+		code int
 	}{
 		{"empty argv", func(_ *testing.T, f *fixture) {
 			f.launch.Invocation.Argv = nil
-		}},
+		}, 0},
 		{"command not in the PATH", func(_ *testing.T, f *fixture) {
 			f.launch.Invocation.Argv = []string{"no-such-agent"}
-		}},
+		}, 127},
 		{"command path that does not exist", func(_ *testing.T, f *fixture) {
 			f.launch.Invocation.Argv = []string{filepath.Join(f.bin, "no-such-agent")}
-		}},
+		}, 127},
+		{"interpreter that does not exist", func(t *testing.T, f *fixture) {
+			script := filepath.Join(f.bin, "bad-interpreter")
+			if err := os.WriteFile(script, []byte("#!/nonexistent\n"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			f.launch.Invocation.Argv = []string{script}
+		}, 127},
 		{"command that cannot be executed", func(t *testing.T, f *fixture) {
 			path := filepath.Join(f.bin, "plain-file")
 			writeFile(t, path, "not executable")
 			f.launch.Invocation.Argv = []string{path}
-		}},
+		}, 126},
+		{"command in the PATH that cannot be executed", func(t *testing.T, f *fixture) {
+			writeFile(t, filepath.Join(f.bin, "plain-file"), "not executable")
+			f.launch.Invocation.Argv = []string{"plain-file"}
+		}, 126},
 		{"command that is a directory", func(_ *testing.T, f *fixture) {
 			f.launch.Invocation.Argv = []string{f.bin}
-		}},
+		}, 126},
 		{"missing prompt file", func(_ *testing.T, f *fixture) {
 			f.launch.PromptPath += ".missing"
-		}},
+		}, 0},
 		{"stdout cannot be created", func(_ *testing.T, f *fixture) {
 			f.launch.StdoutPath = filepath.Join(f.bin, "missing", "1.out")
-		}},
+		}, 0},
 		{"stderr cannot be created", func(_ *testing.T, f *fixture) {
 			f.launch.StderrPath = filepath.Join(f.bin, "missing", "1.err")
-		}},
+		}, 0},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -394,8 +409,23 @@ func TestLaunchFailures(t *testing.T) {
 			if !errors.As(err, &launch) {
 				t.Errorf("error is a %T, want a *LaunchError", err)
 			}
-			if !strings.HasPrefix(err.Error(), "gubia: run: cannot launch the agent") {
-				t.Errorf("error = %q", err)
+			if tc.code == 0 {
+				if !strings.HasPrefix(err.Error(), "gubia: run: cannot launch the agent") {
+					t.Errorf("error = %q", err)
+				}
+			} else {
+				command := f.launch.Invocation.Argv[0]
+				want := fmt.Sprintf("gubia: run: agent is not executable or not found (exit %d): "+
+					"invocation CLI: %s — iteration stderr at %s", tc.code, command, f.launch.StderrPath)
+				if err.Error() != want {
+					t.Errorf("error = %q, want %q", err, want)
+				}
+				if got := readFile(t, f.launch.StdoutPath); got != "" {
+					t.Errorf("stdout = %q, want it empty", got)
+				}
+				if got := readFile(t, f.launch.StderrPath); !strings.Contains(got, command) {
+					t.Errorf("stderr = %q, want the cause", got)
+				}
 			}
 			if _, err := os.Stat(f.record); !os.IsNotExist(err) {
 				t.Errorf("an agent ran: stat %s: %v", f.record, err)

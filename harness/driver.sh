@@ -13,8 +13,11 @@
 # FUNCTION runs in a subshell with `errexit`, in a fresh temporary repo that
 # holds the shipped catalog of its engine in `config/`. It prepares the repo and
 # calls `engine ARG...` one or more times. It can read `side` (`bash` or `go`),
-# `side_dir`, `repo`, `home` and `bin`, and add `NAME=value` pairs for the
-# engine to the array `engine_env`. The agent CLIs on the PATH are
+# `side_dir`, `repo`, `home` and `bin`, add `NAME=value` pairs for the engine
+# to the array `engine_env`, and name in `engine_stdin` a file that the engine
+# gets as its stdin in place of `/dev/null`, and give in the array
+# `engine_wrapper` a command that runs the engine, which it gets as its
+# arguments. The agent CLIs on the PATH are
 # tests/fixtures/recording-cli.sh, which records in `$side_dir/records`. A call
 # with `engine_side=bash` or `engine_side=go` runs that engine, whatever the
 # side; the repo needs its catalog.
@@ -129,8 +132,8 @@ engine() {
   [[ "${engine_side:-$side}" == bash ]] || binary="$harness_go"
   env -i "PATH=$bin:/usr/bin:/bin" "HOME=$home" \
     "FAKE_CLI_RECORD_DIR=$side_dir/records" "${engine_env[@]}" \
-    timeout -k 5 "$harness_time_limit" "$binary" "$@" \
-    </dev/null >>"$obs/stdout" 2>>"$obs/stderr" || rc=$?
+    timeout -k 5 "$harness_time_limit" "${engine_wrapper[@]}" "$binary" "$@" \
+    <"${engine_stdin:-/dev/null}" >>"$obs/stdout" 2>>"$obs/stderr" || rc=$?
   if ((SECONDS - start >= harness_time_limit)); then
     harness_die "$side engine reached the time limit of ${harness_time_limit}s: $*"
   fi
@@ -183,8 +186,8 @@ harness_observe_records() {
 # items that differ in the array `differing` of the caller.
 harness_compare() {
   local name="$1" function="$2" item rc
-  local side side_dir repo home bin obs
-  local -a engine_env=()
+  local side side_dir repo home bin obs engine_stdin
+  local -a engine_env=() engine_wrapper=()
   harness_count=$((harness_count + 1))
   harness_last="$harness_tmp/$harness_count"
   for side in bash go; do
@@ -193,6 +196,7 @@ harness_compare() {
     home="$side_dir/home"
     bin="$side_dir/bin"
     obs="$side_dir/obs"
+    engine_stdin=''
     harness_prepare_side
     # Not in a condition: that would turn `errexit` off inside the subshell.
     set +e

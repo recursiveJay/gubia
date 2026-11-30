@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -50,7 +51,8 @@ type LaunchError struct {
 
 func (e *LaunchError) Error() string { return e.msg }
 
-// Unwrap returns the cause of a failed launch, or nil for 126 and 127.
+// Unwrap returns the cause of a failed launch, or nil for an agent that ended
+// with 126 or 127.
 func (e *LaunchError) Unwrap() error { return e.err }
 
 // Agent is an agent that Start started and that Wait has not yet collected.
@@ -70,8 +72,12 @@ type Agent struct {
 // inherits it. The agent starts with the default SIGINT and SIGQUIT. Every error
 // is a *LaunchError.
 //
-// From before the agent exists until Wait returns, SIGHUP, SIGINT and SIGTERM do
-// not end the engine at once: Wait ends it after the group of the agent. The
+// A command that cannot be executed leaves the stream files, with the cause in
+// the stderr one, and gives the error of an agent that ends with 127, if the
+// command does not exist, or 126, as in the bash engine.
+//
+// From before the agent exists until Wait returns, the signals in
+// endingSignals do not end the engine at once: Wait ends it after the group of the agent. The
 // caller must therefore call Wait on every agent that Start returns. SIGQUIT no
 // longer ends the engine process, from this call on.
 func (l Launch) Start() (agent *Agent, err error) {
@@ -83,10 +89,6 @@ func (l Launch) Start() (agent *Agent, err error) {
 
 	env := append(shellEnv(os.Environ()), "LC_ALL=C")
 	env = append(env, l.Invocation.Env...)
-	path, err := lookPath(argv[0], env)
-	if err != nil {
-		return nil, launchError(argv[0], err)
-	}
 	// A nil Stdin is `/dev/null`.
 	var stdin io.Reader
 	if l.Invocation.Prompt == "stdin" {
@@ -109,6 +111,10 @@ func (l Launch) Start() (agent *Agent, err error) {
 		return nil, launchError(argv[0], err)
 	}
 	defer stderr.Close()
+	path, err := lookPath(argv[0], env)
+	if err != nil {
+		return nil, l.execError(stderr, argv[0], err)
+	}
 
 	// The watch starts before the agent, so that no signal can end the engine and
 	// leave the agent alive.
@@ -138,7 +144,7 @@ func (l Launch) Start() (agent *Agent, err error) {
 		cmd, err = start("/bin/sh", append([]string{"/bin/sh", path}, argv[1:]...))
 	}
 	if err != nil {
-		return nil, launchError(argv[0], err)
+		return nil, l.execError(stderr, argv[0], err)
 	}
 	return &Agent{cmd: cmd, signals: signals}, nil
 }
@@ -155,17 +161,29 @@ func (l Launch) Start() (agent *Agent, err error) {
 // the agent, so that no process that the agent leaves behind writes during the
 // next iteration.
 //
-// If SIGHUP, SIGINT or SIGTERM reaches the engine after Start, Wait does not
+// If one of endingSignals reaches the engine after Start, Wait does not
 // return: it shuts down the group of the agent and ends the engine by that
 // signal, so the caller never takes the interruption for a failure of the agent.
 func (l Launch) Wait(agent *Agent, warnings io.Writer) (int, error) {
 	cmd := agent.cmd
 	// The agent leads its group: the group id is its pid.
-	shutdown := func() { killGroup(cmd.Process.Pid, cmp.Or(l.TermGrace, defaultTermGrace)) }
-	// Deferred calls run in reverse order: a signal that arrives during the
-	// shutdown ends the engine after it.
+	shutdown := func(interrupt <-chan os.Signal) os.Signal {
+		return killGroup(cmd.Process.Pid, cmp.Or(l.TermGrace, defaultTermGrace), interrupt)
+	}
+	// die shuts the group down, from the start, and ends the engine by sig.
+	die := func(sig os.Signal) {
+		shutdown(nil)
+		dieBy(sig.(syscall.Signal))
+	}
+	// Deferred calls run in reverse order: a signal that arrives just after the
+	// shutdown still ends the engine. One that arrives during it starts it again,
+	// as the trap of the bash engine does.
 	defer stopSignals(agent.signals)
-	defer shutdown()
+	defer func() {
+		if sig := shutdown(agent.signals); sig != nil {
+			die(sig)
+		}
+	}()
 
 	// The wait goes on during a shutdown that a signal causes: until it reaps the
 	// agent, the group is not empty.
@@ -174,8 +192,7 @@ func (l Launch) Wait(agent *Agent, warnings io.Writer) (int, error) {
 	var err error
 	select {
 	case sig := <-agent.signals:
-		shutdown()
-		dieBy(sig.(syscall.Signal))
+		die(sig)
 	case err = <-waited:
 	}
 	var exit *exec.ExitError
@@ -184,10 +201,7 @@ func (l Launch) Wait(agent *Agent, warnings io.Writer) (int, error) {
 	}
 	code := exitCode(cmd.ProcessState.Sys().(syscall.WaitStatus))
 	if code == 126 || code == 127 {
-		return code, &LaunchError{msg: fmt.Sprintf(
-			"gubia: run: agent is not executable or not found (exit %d): invocation CLI: %s — iteration stderr at %s",
-			code, l.Invocation.Argv[0], l.StderrPath,
-		)}
+		return code, l.notRunnable(code, nil)
 	}
 	if l.Invocation.Output == "file" {
 		if err := l.replaceOutput(); err != nil {
@@ -233,9 +247,35 @@ func launchError(command string, err error) error {
 	}
 }
 
+// notRunnable is the error of an agent that ends with code, 126 or 127. It names
+// the command of the agent, also behind `systemd-run`.
+func (l Launch) notRunnable(code int, cause error) *LaunchError {
+	return &LaunchError{
+		msg: fmt.Sprintf(
+			"gubia: run: agent is not executable or not found (exit %d): invocation CLI: %s — iteration stderr at %s",
+			code, l.Invocation.Argv[0], l.StderrPath,
+		),
+		err: cause,
+	}
+}
+
+// execError reports that command could not be executed because of cause, which it
+// writes to stderr, the stderr file of the iteration.
+func (l Launch) execError(stderr io.Writer, command string, cause error) *LaunchError {
+	code := 126
+	if errors.Is(cause, fs.ErrNotExist) || errors.Is(cause, exec.ErrNotFound) {
+		code = 127
+	}
+	// The exit code does not depend on the report.
+	fmt.Fprintf(stderr, "gubia: run: cannot execute %s: %v\n", command, cause)
+	return l.notRunnable(code, cause)
+}
+
 // lookPath returns the file to execute for command. A command without a slash is
 // searched in the PATH of env, which the catalog can change. exec.LookPath does
-// not serve: it reads the PATH of the engine and rejects a relative entry.
+// not serve: it reads the PATH of the engine and rejects a relative entry. As
+// execvp, it fails with fs.ErrPermission if the PATH holds the command only as
+// something that cannot be executed.
 func lookPath(command string, env []string) (string, error) {
 	if strings.Contains(command, "/") {
 		return command, nil
@@ -247,15 +287,20 @@ func lookPath(command string, env []string) (string, error) {
 			list = value
 		}
 	}
+	missing := exec.ErrNotFound
 	for _, dir := range filepath.SplitList(list) {
 		if dir == "" {
 			dir = "."
 		}
 		// Plain concatenation keeps the slash of "./command".
 		path := dir + "/" + command
-		if info, err := os.Stat(path); err == nil && !info.IsDir() && info.Mode()&0o111 != 0 {
+		info, err := os.Stat(path)
+		switch {
+		case err == nil && !info.IsDir() && info.Mode()&0o111 != 0:
 			return path, nil
+		case err == nil || errors.Is(err, fs.ErrPermission):
+			missing = fs.ErrPermission
 		}
 	}
-	return "", exec.ErrNotFound
+	return "", missing
 }

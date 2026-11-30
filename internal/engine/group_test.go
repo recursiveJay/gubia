@@ -17,9 +17,9 @@ import (
 const grandchild = `#!/bin/sh
 dir=$1
 if [ "$2" = stay ]; then
-  trap ': >"$dir/term"' TERM
+  trap 'echo TERM >>"$dir/term"' TERM
 else
-  trap ': >"$dir/term"; exit 0' TERM
+  trap 'echo TERM >>"$dir/term"; exit 0' TERM
 fi
 : >"$dir/ready"
 beats=0

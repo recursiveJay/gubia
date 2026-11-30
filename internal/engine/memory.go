@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 )
 
 const systemdRun = "systemd-run"
@@ -13,15 +14,30 @@ const systemdRun = "systemd-run"
 // says; memoryMax is the limit that the line reports as ignored. The caller
 // detects once, before the first iteration, so a run warns once.
 //
-// It looks for the command only. A `systemd-run` that cannot work, as in a
-// session without systemd, shows in the exit code of the launch.
+// It looks for the command only, as `command -v` in the bash engine: a file that
+// cannot be executed counts too. A `systemd-run` that cannot work, as that one or
+// in a session without systemd, shows in the exit code of the launch.
 func DetectSystemdRun(memoryMax string, warnings io.Writer) bool {
-	if _, err := lookPath(systemdRun, os.Environ()); err != nil {
+	if !inPath(systemdRun) {
 		fmt.Fprintf(warnings, "gubia: run: systemd-run not available in PATH: "+
 			"the iteration will run without a memory limit (memory_max=%s ignored)\n", memoryMax)
 		return false
 	}
 	return true
+}
+
+// inPath reports whether a directory of the PATH of the engine holds a file name
+// that is not a directory.
+func inPath(name string) bool {
+	for _, dir := range filepath.SplitList(os.Getenv("PATH")) {
+		if dir == "" {
+			dir = "."
+		}
+		if info, err := os.Stat(dir + "/" + name); err == nil && !info.IsDir() {
+			return true
+		}
+	}
+	return false
 }
 
 // command returns the argv to execute: the one of the invocation, behind
