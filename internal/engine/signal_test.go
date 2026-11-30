@@ -221,6 +221,36 @@ func TestSignal(t *testing.T) {
 	}
 }
 
+// The `@test` case of tests/invoke_agent_sigint_trap.bats, deleted with the
+// bash engine:
+//   - "reentrancy guard: with invoke_int_trap_active set, invoke_trap_int is a no-op"
+//     pinned a bash-only mechanism, the guard of a trap. The behaviour it
+//     protected is TestSignalRepeated.
+//
+// A second SIGINT during the shutdown that the first one causes does not start
+// it again: the group gets one SIGTERM and the engine still dies by SIGINT.
+func TestSignalRepeated(t *testing.T) {
+	e := startEngine(t, "stay", "")
+	e.mark(t, "wait")
+	waitFor(t, filepath.Join(e.dir, "pgid"))
+	pgid := e.pgid(t)
+
+	e.signal(t, syscall.SIGINT)
+	// The grandchild ignores this SIGTERM, so the shutdown is waiting its grace.
+	waitFor(t, filepath.Join(e.dir, "term"))
+	e.signal(t, syscall.SIGINT)
+
+	if status := e.wait(t); !status.Signaled() || status.Signal() != syscall.SIGINT {
+		t.Errorf("the engine %s, want death by SIGINT", describe(status))
+	}
+	assertGroupGone(t, pgid)
+	for _, mark := range []string{"term", "agent.term"} {
+		if got := readFile(t, filepath.Join(e.dir, mark)); got != "TERM\n" {
+			t.Errorf("%s = %q, want one SIGTERM", mark, got)
+		}
+	}
+}
+
 // After Wait returns, the signals end the engine at once again.
 func TestSignalAfterWait(t *testing.T) {
 	for _, sig := range []syscall.Signal{syscall.SIGHUP, syscall.SIGINT, syscall.SIGTERM} {

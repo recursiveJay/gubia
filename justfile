@@ -23,16 +23,7 @@ test:
     trap 'rm -rf "$build"' EXIT
     go build -o "$build/gubia" ./cmd/gubia
 
-    bash_files=(
-        tests/invoke_agent_exit_trap.bats
-        tests/invoke_agent_kill_group.bats
-        tests/invoke_agent_launch.bats
-        tests/invoke_agent_memory_limit.bats
-        tests/invoke_agent_rc_die.bats
-        tests/invoke_agent_sigint_trap.bats
-        tests/invoke_prepare_real_agents.bats
-        tests/require_tools_systemd_run.bats
-    )
+    bash_files=()
     go_files=()
     for file in tests/*.bats; do
         [[ " ${bash_files[*]} " == *" $file "* ]] || go_files+=("$file")
@@ -40,7 +31,10 @@ test:
 
     status=0
     GUBIA_BIN="$build/gubia" tests/vendor/bats-core/bin/bats "${go_files[@]}" || status=1
-    GUBIA_BIN="$PWD/gubia" tests/vendor/bats-core/bin/bats "${bash_files[@]}" || status=1
+    # bats rejects a run with no files.
+    if ((${#bash_files[@]})); then
+        GUBIA_BIN="$PWD/gubia" tests/vendor/bats-core/bin/bats "${bash_files[@]}" || status=1
+    fi
     exit "$status"
 
 # Runs shellcheck over the repo's bash scripts (none vendored).

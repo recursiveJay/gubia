@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -370,21 +371,165 @@ func TestIterationRereadsTheState(t *testing.T) {
 	})
 }
 
-// An agent CLI that is not on the PATH ends the run with exit 2, naming the
-// cause, without rotating.
+// Every `@test` case of tests/invoke_agent_rc_die.bats, deleted with the bash
+// engine. The exit codes and the message are also TestLaunchFailures and
+// TestExitCodeNotExecutableOrNotFound:
+//   - "exit 127 (missing CLI): immediate die with exit 2, never rotation"
+//     is TestIterationLaunchFailure "not on the PATH" and "ends with 127".
+//   - "exit 126 (non-executable CLI): immediate die with exit 2, never rotation"
+//     is TestIterationLaunchFailure "not executable" and "ends with 126".
+//
+// An agent CLI that cannot run ends the run with exit 2, naming the cause,
+// without rotating.
 func TestIterationLaunchFailure(t *testing.T) {
-	notFound := strings.Replace(iterationCatalog, `argv = ["agent", "{model}", "{effort}"]`,
-		`argv = ["no-such-agent-cli"]`, 1)
-	planPath, _ := iterationRepo(t, notFound, defaultState())
-
-	var stderr bytes.Buffer
-	code := Run(RunRequest{PlanPath: planPath}, &stderr)
-
-	if code != 2 {
-		t.Errorf("code = %d, want 2", code)
+	cases := []struct {
+		name, argv string
+		code       int
+	}{
+		{"not on the PATH", `["no-such-agent-cli"]`, 127},
+		{"not executable", `["./plain-file"]`, 126},
+		{"ends with 127", `["/bin/sh", "-c", "exit 127"]`, 127},
+		{"ends with 126", `["/bin/sh", "-c", "exit 126"]`, 126},
 	}
-	if !strings.Contains(stderr.String(), "agent is not executable or not found (exit 127)") {
-		t.Errorf("stderr = %q, want it to mention the launch failure", stderr.String())
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			broken := strings.Replace(iterationCatalog, `argv = ["agent", "{model}", "{effort}"]`,
+				"argv = "+tc.argv, 1)
+			planPath, _ := iterationRepo(t, broken, defaultState())
+			writeFile(t, "plain-file", "not executable")
+
+			var stderr bytes.Buffer
+			code := Run(RunRequest{PlanPath: planPath, MaxIterations: "3"}, &stderr)
+
+			if code != 2 {
+				t.Errorf("code = %d, want 2", code)
+			}
+			want := fmt.Sprintf("agent is not executable or not found (exit %d)", tc.code)
+			if got := strings.Count(stderr.String(), want); got != 1 {
+				t.Errorf("stderr = %q, want it to hold %q once", stderr.String(), want)
+			}
+			if got := readFile(t, ".gubia/state.env"); got != defaultState() {
+				t.Errorf("state.env = %q, want it unchanged", got)
+			}
+			if exists(".gubia/logs/2.prompt") {
+				t.Error("a second iteration ran")
+			}
+		})
+	}
+}
+
+// The first `@test` case of tests/invoke_prepare_real_agents.bats, deleted with
+// the bash engine (the other two are named at TestOutput):
+//   - "invoke_prepare respects the real signatures and does not add the prompt to GUBIA_ARGV"
+//     pinned the arguments of the bash agent functions, a bash-only mechanism.
+//     The behaviour it protected is that an agent gets the iteration's files
+//     only where its invocation names them: TestIterationAgentFiles, and
+//     TestShippedAgents (internal/catalog) for the argv of each shipped agent.
+//
+// The prompt and the console output of an iteration are files of its log set:
+// the agent gets their paths only where its argv names them.
+func TestIterationAgentFiles(t *testing.T) {
+	cases := []struct {
+		name, argv, prompt, output string
+		// wantArgv is relative to the log directory; empty means no argument.
+		wantArgv    string
+		wantOnStdin bool
+		wantStdout  string
+	}{
+		{
+			name: "prompt on stdin", argv: `["agent"]`, prompt: "stdin", output: "stdout",
+			wantOnStdin: true, wantStdout: "agent stdout",
+		},
+		{
+			name: "prompt in a file", argv: `["agent", "{prompt_file}"]`, prompt: "file", output: "stdout",
+			wantArgv: "1.prompt", wantStdout: "agent stdout",
+		},
+		{
+			// The agent writes no console file, so what it prints is dropped.
+			name: "console output", argv: `["agent", "{console_output}"]`, prompt: "stdin", output: "file",
+			wantArgv: "1.console", wantOnStdin: true,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			content := strings.NewReplacer(
+				`argv = ["agent", "{model}", "{effort}"]`, "argv = "+tc.argv,
+				`prompt = "stdin"`, `prompt = "`+tc.prompt+`"`,
+				`output = "stdout"`, `output = "`+tc.output+`"`,
+			).Replace(iterationCatalog)
+			planPath, records := iterationRepo(t, content, defaultState())
+			t.Setenv("FAKE_CLI_STDOUT", "agent stdout")
+
+			var stderr bytes.Buffer
+			if code := Run(RunRequest{PlanPath: planPath, MaxIterations: "1"}, &stderr); code != 0 {
+				t.Fatalf("code = %d, want 0; stderr: %s", code, stderr.String())
+			}
+
+			wantArgv := ""
+			if tc.wantArgv != "" {
+				wantArgv = mustAbs(t, ".gubia/logs/"+tc.wantArgv) + "\x00"
+			}
+			if got := readFile(t, filepath.Join(records, "1", "argv")); got != wantArgv {
+				t.Errorf("argv = %q, want %q", got, wantArgv)
+			}
+			prompt := readFile(t, ".gubia/logs/1.prompt")
+			if prompt == "" {
+				t.Error("the prompt file is empty")
+			}
+			wantStdin := ""
+			if tc.wantOnStdin {
+				wantStdin = prompt
+			}
+			if got := readFile(t, filepath.Join(records, "1", "stdin")); got != wantStdin {
+				t.Errorf("stdin = %q, want %q", got, wantStdin)
+			}
+			if got := readFile(t, ".gubia/logs/1.out"); got != tc.wantStdout {
+				t.Errorf("stdout file = %q, want %q", got, tc.wantStdout)
+			}
+		})
+	}
+}
+
+// `systemd-run` is detected once per run: without it the run warns once and goes
+// on with no memory limit, and with it the run does not warn.
+func TestIterationDetectsSystemdRunOnce(t *testing.T) {
+	for _, present := range []bool{false, true} {
+		t.Run(fmt.Sprintf("present %t", present), func(t *testing.T) {
+			// The agent needs nothing from the PATH.
+			content := strings.Replace(iterationCatalog, `argv = ["agent", "{model}", "{effort}"]`,
+				`argv = ["/bin/sh", "-c", "echo ran >>ran"]`, 1)
+			state := strings.Replace(defaultState(), "memory_max=", "memory_max=8G", 1)
+			planPath, _ := iterationRepo(t, content, state)
+			bin := t.TempDir()
+			t.Setenv("PATH", bin)
+			wrapperArgv := filepath.Join(t.TempDir(), "argv")
+			if present {
+				t.Setenv("FAKE_SYSTEMD_RUN_ARGV", wrapperArgv)
+				if err := os.WriteFile(filepath.Join(bin, "systemd-run"), []byte(systemdRunStub), 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			var stderr bytes.Buffer
+			request := RunRequest{PlanPath: planPath, MaxIterations: "2", MemoryMax: "8G"}
+			if code := Run(request, &stderr); code != 0 {
+				t.Fatalf("code = %d, want 0; stderr: %s", code, stderr.String())
+			}
+
+			if got := readFile(t, "ran"); got != "ran\nran\n" {
+				t.Errorf("the agent ran as %q, want twice", got)
+			}
+			warnings := 1
+			if present {
+				warnings = 0
+				if got := nulList(t, wrapperArgv); !slices.Contains(got, "MemoryMax=8G") {
+					t.Errorf("systemd-run argv = %q, want the limit of the state", got)
+				}
+			}
+			if got := strings.Count(stderr.String(), "without a memory limit (memory_max=8G ignored)"); got != warnings {
+				t.Errorf("warnings = %d, want %d; stderr: %s", got, warnings, stderr.String())
+			}
+		})
 	}
 }
 

@@ -63,6 +63,16 @@ func stubSystemdRun(t *testing.T, f *fixture) string {
 	return argv
 }
 
+// The `@test` cases of tests/invoke_agent_memory_limit.bats and
+// tests/require_tools_systemd_run.bats, deleted with the bash engine:
+//   - "with systemd-run available: invoke_agent invokes it with --user --scope -p MemoryMax=<memory_max>"
+//     is TestMemoryLimit "present" and "present, prompt in a file".
+//   - "without systemd-run in the PATH: a single stderr warning and execution continues without a memory limit"
+//     is TestMemoryLimit "absent" and, for the single warning of a run,
+//     TestIterationDetectsSystemdRunOnce "present false".
+//   - "with systemd-run in the PATH: no warning and the limit variable is ready"
+//     is TestMemoryLimit "present" and TestIterationDetectsSystemdRunOnce
+//     "present true".
 func TestMemoryLimit(t *testing.T) {
 	const warning = "gubia: run: systemd-run not available in PATH: " +
 		"the iteration will run without a memory limit (memory_max="
@@ -70,6 +80,8 @@ func TestMemoryLimit(t *testing.T) {
 		name      string
 		present   bool
 		memoryMax string
+		// promptFile makes the agent take the prompt in a file, not on stdin.
+		promptFile bool
 		// wantWrapper is the argv that `systemd-run` gets before the one of the
 		// agent; nil means that it is not called.
 		wantWrapper []string
@@ -81,6 +93,15 @@ func TestMemoryLimit(t *testing.T) {
 			memoryMax: "1536M",
 			wantWrapper: []string{
 				"--user", "--scope", "-q", "-p", "MemoryMax=1536M", "--",
+			},
+		},
+		{
+			name:       "present, prompt in a file",
+			present:    true,
+			memoryMax:  "4G",
+			promptFile: true,
+			wantWrapper: []string{
+				"--user", "--scope", "-q", "-p", "MemoryMax=4G", "--",
 			},
 		},
 		{
@@ -106,6 +127,11 @@ func TestMemoryLimit(t *testing.T) {
 			}
 			f.launch.Invocation.Argv = []string{"agent", "", "two words", "--"}
 			f.launch.MemoryMax = tc.memoryMax
+			wantStdin := promptBytes
+			if tc.promptFile {
+				f.launch.Invocation.Prompt = "file"
+				wantStdin = ""
+			}
 
 			var warnings bytes.Buffer
 			t.Run("detection", func(t *testing.T) {
@@ -154,8 +180,11 @@ func TestMemoryLimit(t *testing.T) {
 					t.Errorf("%s = %s, want %s: the agent leads its own session", id, got, pid)
 				}
 			}
-			if got := readFile(t, filepath.Join(f.record, "stdin")); got != promptBytes {
-				t.Errorf("stdin = %q, want %q", got, promptBytes)
+			if got := readFile(t, filepath.Join(f.record, "stdin")); got != wantStdin {
+				t.Errorf("stdin = %q, want %q", got, wantStdin)
+			}
+			if got := readFile(t, f.launch.StdoutPath); got != "agent stdout" {
+				t.Errorf("stdout file = %q", got)
 			}
 			if got := readFile(t, f.launch.StderrPath); got != "agent stderr" {
 				t.Errorf("stderr file = %q", got)

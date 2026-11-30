@@ -104,14 +104,15 @@ explicitly ignores `SIGTERM` and stays in the same process group. Only then
 does the test force the initial `kill -TERM -<PGID>` to be insufficient and
 require the escalation `kill -KILL -<PGID>` to avoid leaving orphans.
 
-Pattern used in `tests/invoke_agent_kill_group.bats`: the fake CLI does
-`trap '' TERM` in the grandchild process and then sleeps; the test checks
-that, after `invoke_agent`, the PID the grandchild announced is dead.
+Pattern used in `TestGroupShutdown` (`internal/engine/group_test.go`): the
+grandchild is a separate script that traps `SIGTERM`, records it and stays; the
+test checks that it got one `SIGTERM` and that no process of the group is alive
+after `Wait`.
 
-Pitfall, still present in that test: inside `( … ) &`, `$$` is the PID of the
-parent shell, not of the subshell. The test announces `$$` (`:38`), so it
-checks the parent CLI, which has already exited, and passes even if the
-grandchild survives. Announce `$BASHPID` when reusing the pattern.
+Pitfall: inside `( … ) &`, `$$` is the PID of the parent shell, not of the
+subshell. A fake CLI that announces `$$` there makes the test check the parent
+CLI, which has already exited, so it passes even if the grandchild survives.
+Announce `$BASHPID`, or use a separate script.
 
 ### Observing processes and signals from outside the engine
 

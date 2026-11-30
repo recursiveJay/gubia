@@ -14,10 +14,10 @@
 # agent, which must stay silent — to show that
 # the loop invokes the first and never the second; and,
 # separately, that a 126/127 rc during that same e2e invocation dies with
-# exit 2 without persisting any rotation in `state.env` (the unit
-# evidence of that `die` already lives in `invoke_agent_rc_die.bats`;
-# here it is observed through the whole engine, with `model_index`
-# resolved in between).
+# exit 2 without persisting any rotation in `state.env` (the Go tests
+# `TestExitCodeNotExecutableOrNotFound` and `TestIterationLaunchFailure`
+# cover that `die`; here it is observed through the built binary, with
+# `model_index` resolved in between).
 
 load isolation
 
@@ -31,10 +31,9 @@ setup() {
   mkdir -p "$bin" config plan
   printf '# Plan\n- [ ] [00. task](plan/00.md)\n' >plan/plan.md
   # Passthrough of `systemd-run`, first on the PATH: if the machine
-  # running the suite really has it (`require_tools` detects it and
-  # `invoke_prepare` wraps the invocation with it), the real 126/127 of
-  # the agent CLI is masked by `systemd-run`'s own rc (note from
-  # `invoke_agent_rc_die.bats`). This stub forwards the exec as-is after
+  # running the suite really has it (the engine detects it and wraps the
+  # invocation with it), the real 126/127 of the agent CLI is masked by
+  # `systemd-run`'s own rc. This stub forwards the exec as-is after
   # the `--`, so the observed rc is still the agent CLI's, without
   # depending on whether the test machine has user systemd available.
   cat >"$bin/systemd-run" <<'CLI'

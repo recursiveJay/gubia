@@ -1,8 +1,8 @@
 #!/usr/bin/env bats
 
 # End-to-end cases of the invocation layer, run against the built Go engine with
-# a TOML catalog. They were in the invoke_agent_*.bats files, which still call
-# bash functions and so run the bash script; the function cases stay there.
+# a TOML catalog. They come from the former invoke_agent_*.bats files, whose
+# function cases are now Go tests in internal/engine.
 #
 # 1. EXIT trap (from invoke_agent_exit_trap.bats): the agent dies with 7, the
 #    catalog has ONE model per level, so the loop aborts with `fallback-exhausted`

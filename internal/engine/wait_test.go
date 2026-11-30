@@ -87,6 +87,13 @@ func TestExitCodeNotExecutableOrNotFound(t *testing.T) {
 // file shows.
 const consoleBytes = "\nmensaje de la consola: señal\n\nsin salto final"
 
+// Two `@test` cases of tests/invoke_prepare_real_agents.bats, deleted with the
+// bash engine:
+//   - "invoke_agent normalizes console_output as the .out observation"
+//     is TestOutput "console replaces stdout"; the path that the agent gets is
+//     TestIterationAgentFiles "console output".
+//   - "invoke_agent leaves .out empty (does not fail) if the agent dies before writing console_output"
+//     is TestOutput "no console file after a failure".
 func TestOutput(t *testing.T) {
 	// Every agent prints to stdout and then does what the case says.
 	const writeConsole = `printf '\nmensaje de la consola: señal\n\nsin salto final' >"$1"`

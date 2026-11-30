@@ -138,45 +138,36 @@ that knows the active fallback list) must keep passing that length as an
 argument to the `state_` functions, not make `state_` resolve it on its
 own.
 
-## Test pattern for functions with an output contract via variables
+## Test pattern for the shipped catalog
 
-The tests of `config/agents.sh` (`tests/agent_codex.bats`,
-`agent_claude.bats`, `agent_omp.bats`, `agent_devin.bats`) follow a
-uniform, reusable pattern for testing bash functions that expose their
-result via contract variables (see the section above):
-
-1. `setup()` calls `clear_engine_env` first
-   (`tests-need-a-hermetic-environment.md`) and then does
-   `source config/agents.sh` (the real CLI is never mocked).
-2. The test invokes the function directly in the test's own shell (never in
-   a subshell, because of the output contract via global variables).
-3. The assertions walk `GUBIA_ARGV` with `for i in "${!GUBIA_ARGV[@]}"`
-   looking for flags by position, and check
-   `GUBIA_PROMPT_MODE`/`GUBIA_OUTPUT_MODE` with direct string comparison.
-
-This is the pattern that tests verifying how the `agents.sh` contract is
-consumed from the rest of the engine must follow.
+`internal/catalog/shipped_test.go` tests `config/agents.toml`, the catalog
+of the Go engine. `TestShippedAgents` expands each agent and compares the
+whole invocation (argv, env, prompt and output mode), with thinking true and
+false. It fails when the catalog has an agent without a case. The shipped
+catalog has no `probe` agent: a test that needs it defines it in its own
+catalog, over `scripts/agent-probe.sh`.
 
 ## Editing the catalog stales hardcoded test sentinels (pitfall)
 
-`tests/agent_probe.bats:66` pins a specific fallback entry as a sentinel: the
-test "sourcing the catalog without scripts/ next to config/ does not abort"
-asserts the `declare -p GUBIA_FALLBACK_MEDIUM` dump contains a literal model
+The deleted `tests/agent_probe.bats` pinned a specific fallback entry as a
+sentinel: its test "sourcing the catalog without scripts/ next to config/ does
+not abort" asserted the `declare -p GUBIA_FALLBACK_MEDIUM` dump contains a literal model
 name (originally `*"codex-medium"*`). When an uncommitted edit to
 `config/agents.sh` removed `codex-medium` from `GUBIA_FALLBACK_MEDIUM`, that
 assertion went stale and the suite reported `140 ok / 1 not ok` — `not ok 8`
 in `tests/agent_probe.bats` — an out-of-scope failure unrelated to whatever
 task was running.
 
-Symptom: the `[judge regression]` gate fails with `not ok 8` at
-`tests/agent_probe.bats:66`, and the failure **recurs across successive
+Symptom: the `[judge regression]` gate failed with `not ok 8` in that file,
+and the failure **recurs across successive
 tasks** (observed spanning tasks 05 and 06): the catalog edit stays
 uncommitted as user WIP, so every later task's full-suite checkpoint re-hits
 the same stale assertion. It is a catalog-edit side effect, not a catalog
 error and not the current task's breakage.
 
 Resolution: point the sentinel at an entry that survives the edit
-(`codex-medium` → `omp-medium`, which remains in `GUBIA_FALLBACK_MEDIUM`),
+(`codex-medium` → `omp-medium`; the pin is now in
+`TestShippedCatalogLoadsAlone`, over `fallback.medium`),
 then re-run `just test` until no line is `not ok`. The
 catalog edit itself stays uncommitted as a separate concern — it is never
 swept into the task's logical commit.
@@ -187,9 +178,9 @@ in-scope hunks with `git add -p` (plus any fully-owned file, such as the
 edited test) — never `git add -A`/`git commit -a`, which would sweep the WIP
 in alongside the task's change.
 
-Preventive guidance: before editing `config/agents.sh` model lists, grep the
+Preventive guidance: before editing the catalog's model lists, grep the
 tests for hardcoded model names (e.g.
-`grep -rn 'codex-medium\|codex-low\|omp-medium' tests/`). A removed entry that
+`grep -rn 'codex-medium\|codex-low\|omp-medium' tests/ internal/`). A removed entry that
 a test pins surfaces as a confusing out-of-scope red, not as a catalog
 failure. Prefer sentinels that are structural invariants over specific model
 names where the contract permits.

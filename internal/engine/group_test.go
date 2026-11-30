@@ -86,6 +86,14 @@ func assertGroupGone(t *testing.T, pgid int) {
 	}
 }
 
+// The `@test` cases of tests/invoke_agent_kill_group.bats and
+// tests/invoke_agent_exit_trap.bats, deleted with the bash engine:
+//   - "the iteration teardown kills the whole group, leaving no orphans"
+//     is TestGroupShutdown "SIGKILL after the grace" and "the grace is 5 s".
+//   - "reentrancy guard: with invoke_exit_trap_active set, invoke_trap_exit is a no-op"
+//     pinned a bash-only mechanism, the guard of a trap. The behaviour it
+//     protected is that the group is shut down once: TestGroupShutdown requires
+//     exactly one SIGTERM in every case.
 func TestGroupShutdown(t *testing.T) {
 	const short = 500 * time.Millisecond
 	// Long enough to tell a shutdown that waits it out from one that does not.
@@ -137,8 +145,9 @@ func TestGroupShutdown(t *testing.T) {
 				t.Errorf("code = %d, want %d", code, tc.code)
 			}
 			assertGroupGone(t, pgid)
-			if _, err := os.Stat(filepath.Join(dir, "term")); err != nil {
-				t.Errorf("the grandchild got no SIGTERM: %v", err)
+			// The group is shut down once.
+			if got := readFile(t, filepath.Join(dir, "term")); got != "TERM\n" {
+				t.Errorf("the grandchild got %q, want one SIGTERM", got)
 			}
 			if took < tc.atLeast || took >= tc.below {
 				t.Errorf("Wait took %v, want at least %v and below %v", took, tc.atLeast, tc.below)

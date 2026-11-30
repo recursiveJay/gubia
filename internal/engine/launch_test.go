@@ -137,6 +137,13 @@ func environment(pairs []string) map[string]string {
 	return env
 }
 
+// Every `@test` case of tests/invoke_agent_launch.bats, deleted with the bash
+// engine:
+//   - "invoke_agent launches with setsid (new group), stdin /dev/null and separate logs"
+//     is TestLaunch "prompt in a file leaves stdin empty".
+//   - "invoke_agent with stdin prompt: the agent's fd 0 receives the prompt, not the engine's stdin"
+//     is TestLaunch "prompt on stdin" and TestIterationAgentFiles "prompt on
+//     stdin".
 func TestLaunch(t *testing.T) {
 	cases := []struct {
 		name   string
