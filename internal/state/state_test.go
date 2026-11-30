@@ -305,6 +305,7 @@ func TestFixMissingStateKey(t *testing.T) {
 // TestParityEmptyMemoryMax.
 func TestParityEmptyStateValue(t *testing.T) {
 	testenv.Clear(t)
+	t.Setenv("HOME", t.TempDir())
 	for key, expected := range map[string]string{
 		"effort_level":  "low|medium|high",
 		"fallback_list": "",
@@ -529,6 +530,8 @@ func TestWriteReplacesOnlyTargetKeyLine(t *testing.T) {
 // A file that cannot be read has no line for the key, as for the `grep` of the
 // bash engine: the same error as a missing key.
 func TestWriteErrorsOnUnreadableFile(t *testing.T) {
+	testenv.Clear(t)
+	t.Setenv("HOME", t.TempDir())
 	path := filepath.Join(t.TempDir(), "state.env")
 
 	err := Write(path, "model_index", "1")
