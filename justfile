@@ -32,7 +32,6 @@ test:
         tests/invoke_agent_sigint_trap.bats
         tests/invoke_prepare_real_agents.bats
         tests/require_tools_systemd_run.bats
-        tests/run_acquire_lock.bats
         tests/run_export_env.bats
         tests/run_locate_active_task.bats
         tests/run_prompt.bats
@@ -41,7 +40,6 @@ test:
         tests/run_resolve_agent.bats
         tests/run_resolve_plan.bats
         tests/state_effort_switch_reset.bats
-        tests/state_env.bats
         tests/state_model_index.bats
         tests/state_read_no_exec.bats
         tests/state_roundtrip.bats

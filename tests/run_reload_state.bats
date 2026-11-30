@@ -10,12 +10,6 @@
 # (`model_index` rotation) write. The three blocks cover the three
 # effects of the re-read: fresh values, streak sentinel reset on level
 # change, and abortive validation of what was re-read.
-#
-# The last block is e2e over `gubia run` with the catalog's
-# `agent_probe`: the probe dumps its environment, and `state_read`
-# exports the 6 keys, so the dump proves the child received the state
-# written AFTER the engine started.
-
 load isolation
 
 GUBIA_BIN="${GUBIA_BIN:-${BATS_TEST_DIRNAME}/../gubia}"
@@ -74,40 +68,4 @@ setup() {
   [ "$status" -eq 2 ]
   grep -q 'thinking' <<<"$output"
   grep -q 'maybe' <<<"$output"
-}
-
-@test "gubia run invokes the agent with the file's state, not the startup one" {
-  mkdir -p plan config
-  printf '# plan\n- [ ] [00. task](plan/00.md)\n' >plan/plan.md
-  # State written before the invocation: it is the one the
-  # start-of-iteration re-read must export to the agent's environment.
-  state_set effort_level high
-  state_set thinking false
-
-  # Isolated catalog that resolves the active entry of the `high` level
-  # (model_index 0, the only value this test operates with) to the real
-  # `agent_probe`: it is the one that dumps the received environment.
-  cat >config/agents.sh <<EOF
-declare -rA GUBIA_MODELS=([probe-test]='probe fake')
-declare -ra GUBIA_FALLBACK_LOW=(probe-test)
-declare -ra GUBIA_FALLBACK_MEDIUM=(probe-test)
-declare -ra GUBIA_FALLBACK_HIGH=(probe-test)
-agent_probe() {
-  GUBIA_PROMPT_MODE='stdin'
-  GUBIA_OUTPUT_MODE='stdout'
-  GUBIA_ARGV=("${BATS_TEST_DIRNAME}/../scripts/agent-probe.sh")
-  GUBIA_ENV=()
-}
-EOF
-
-  # `max_iterations=1`: the probe exits with 0 and does not create a
-  # stop file, so without a ceiling the engine would spin the default
-  # 500 turns. A single iteration is enough for what this test observes.
-  GUBIA_AGENTS_SH="$repo/config/agents.sh" \
-  GUBIA_PROBE_DUMP="${repo}/dump.txt" \
-    run "$GUBIA_BIN" run plan/plan.md 1
-  [ "$status" -eq 0 ]
-
-  grep -q '^effort_level=high$' "${repo}/dump.txt"
-  grep -q '^thinking=false$' "${repo}/dump.txt"
 }

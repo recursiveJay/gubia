@@ -19,7 +19,7 @@ setup() {
   repo="$(mktemp -d)"
   cd "$repo"
 
-  run bash "$GUBIA_BIN"
+  run "$GUBIA_BIN"
   [ "$status" -eq 0 ]
 
   [ -f .gubia/state.env ]

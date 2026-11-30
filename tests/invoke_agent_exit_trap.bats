@@ -8,26 +8,10 @@
 # Two complementary tests, same split as the SIGINT trap test
 # (invoke_agent_sigint_trap.bats):
 #
-# 1. End to end, with the REAL engine (`gubia run`): the EXIT trap
-#    writes the captured rc to a marker BEFORE anything else that
-#    could clobber it, and the test observes both that rc and the real
-#    process state (exit code seen by the parent, lockfile still on
-#    disk). The non-zero rc with which the engine dies is the 3 of
-#    `fallback-exhausted`: the fake agent returns exit 7 and the
-#    catalog declares a fallback list of ONE model, so the rotation
-#    returns to the index of the first failure and the loop aborts
-#    after that single iteration. The rc captured by the trap must be
-#    exactly that 3 — capturing anything else (0 after the guard, a 2
-#    from an `[[ ]]`) would be the bug the spec forbids ("The EXIT
-#    trap captures `$?` in its first line").
-#
-#    Why the agent's 7 is no longer observed: since `cmd_run` iterates,
-#    the agent's exit code is not an output of the engine — a rc ≠ 0
-#    rotates model and keeps iterating. The only non-zero-rc deaths of
-#    the loop are `fallback-exhausted` (3), lock contention (1) and
-#    invalid configuration (2); this test uses the first because it is
-#    the one that happens AFTER a real invocation, with the trap
-#    already installed and an agent already launched.
+# 1. End to end, with the REAL engine: moved to
+#    `invoke_end_to_end.bats`, which runs the Go engine with a TOML
+#    catalog. This file keeps the unit case below, on the sourced
+#    bash script.
 #
 # 2. Unit, on the sourced script: with the reentrancy guard active
 #    (`invoke_exit_trap_active`), `invoke_trap_exit` is a no-op — it
@@ -44,23 +28,11 @@ setup() {
   clear_engine_env
   repo="$(mktemp -d)"
   cd "$repo"
-  export GUBIA_EXIT_TRAP_MARKER="$repo/exit-trap.marker"
   bin="$repo/bin"
   mkdir -p "$bin" config plan
-  # Agent that dies with exit 7 and announces its pid in the marker: it
-  # is the non-zero rc the EXIT trap must capture in its first line,
-  # and the process on which it is verified that the trap does not
-  # repeat the close.
-  cat >"$bin/exit7-cli" <<'CLI'
-#!/usr/bin/env bash
-printf 'agent-pid=%d\n' $$ >"$AGENT_MARKER"
-exit 7
-CLI
-  chmod +x "$bin/exit7-cli"
   # Sleeping agent for the guard test: the victim must still be ALIVE
   # when returning from the protected handler, and that requires a
-  # process that does not die on its own (the exit7-cli above already
-  # left with its exit 7).
+  # process that does not die on its own.
   cat >"$bin/sleep-cli" <<'CLI'
 #!/usr/bin/env bash
 printf 'agent-pid=%d\n' $$ >"$AGENT_MARKER"
@@ -96,37 +68,6 @@ teardown() {
   # logs included. `cd` so that mktemp -d can unlink it.
   cd /
   rm -rf "$repo"
-}
-
-@test "gubia run: the EXIT trap captures the real rc, does not delete the lockfile, and re-emits the exit" {
-  # Minimal wrapper instead of `run`: the engine dies with exit 3
-  # (`fallback-exhausted` after the agent's exit 7), which bats' `run`
-  # would treat as a test failure before anything could be inspected.
-  set +e
-  "$GUBIA_BIN" run plan/plan.md >"$repo/run.out" 2>"$repo/run.err"
-  engine_rc=$?
-  set -e
-
-  # The engine re-emits the captured rc: an EXIT trap that did not do
-  # `exit "$rc"` would let through the rc of the trap's last command
-  # (here the guard `[[ -z … ]]`, exit 0) and the parent would see 0
-  # for a real loop abort.
-  [ "$engine_rc" -eq 3 ]
-
-  # The lockfile stays on disk after the process exits: the trap does
-  # not delete it ("never delete the lockfile in the trap").
-  [ -f "$repo/.gubia/plan-plan.md.lock" ]
-
-  # The rc capture is observable: the trap signed its capture in the
-  # marker BEFORE touching anything else (first line of the body). The
-  # expected value is the 3 of the abort — neither the 1 of the flock,
-  # nor the 0 of a later trap command.
-  [ -f "$repo/exit-trap.marker" ]
-  grep -q '^exit-trap rc=3$' "$repo/exit-trap.marker"
-  # The agent died exactly once from the normal close of the iteration
-  # (invoke_agent), not twice: the EXIT trap with the group already
-  # dead is a no-op (invoke_kill_group fails the TERM and returns).
-  [ "$(grep -c '^terms=' "$repo/agent.marker" 2>/dev/null)" -eq 0 ]
 }
 
 @test "reentrancy guard: with invoke_exit_trap_active set, invoke_trap_exit is a no-op" {

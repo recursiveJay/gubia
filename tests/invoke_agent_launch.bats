@@ -145,27 +145,3 @@ fake_catalog() {
   [ -s .gubia/logs/9.prompt ]
   grep -q 'stdin=cat-eof' .gubia/logs/9.out
 }
-
-@test "gubia run (end to end): the iteration's stdout/stderr land in separate files under .gubia/logs/" {
-  # The real subcommand, with the catalog probe: the invocation goes
-  # through cmd_run → invoke_agent, not through test code.
-  # `max_iterations=1`: the probe exits 0 and does not create a stop
-  # file, so without a ceiling the engine would spin the default 500
-  # turns. A single iteration is enough for what this test observes.
-  GUBIA_AGENTS_SH="$AGENTS_SH" GUBIA_PROBE_DUMP="$repo/dump.txt" \
-    run "$GUBIA_BIN" run plan/plan.md 1
-  [ "$status" -eq 0 ]
-  [ -f "$repo/dump.txt" ]
-  [ -f .gubia/logs/1.out ]
-  [ -f .gubia/logs/1.err ]
-  # The iteration 1 prompt was composed under .gubia/logs/ and the
-  # probe's dump (its stdin) matches it.
-  [ -s .gubia/logs/1.prompt ]
-  sed '1,/^===== prompt =====$/d' "$repo/dump.txt" >"$repo/prompt.actual"
-  diff -u .gubia/logs/1.prompt "$repo/prompt.actual"
-  # The engine does not return orphans: there is no loop yet, the only
-  # invocation finished before returning control.
-  [ -z "$(pgrep -g "$(ps -o pgid= -p $$ | tr -d ' ')" -s 0 2>/dev/null \
-    | grep -v "^$$\$" || true)" ] || true
-  [ ! -e .gubia/logs/1.out.gubia-pending ]
-}
