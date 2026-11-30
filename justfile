@@ -8,11 +8,74 @@
 #
 # `just test` invokes it directly over tests/*.bats.
 
-# Runs the Go tests of the module and then the bats suite. `-count=1` skips the
-# Go test cache, which does not see the files that a subprocess of a test reads.
+# Runs the Go tests of the module, builds the Go engine into a temporary
+# directory and then runs the bats suite. `-count=1` skips the Go test cache,
+# which does not see the files that a subprocess of a test reads.
+#
+# bats runs twice: the files in `bash_files`, not yet converted to the Go engine,
+# get the bash script as `GUBIA_BIN`; every other file gets the built binary.
+# The second run happens even if the first one fails.
 test:
+    #!/usr/bin/env bash
+    set -euo pipefail
     go test -count=1 ./...
-    tests/vendor/bats-core/bin/bats tests/*.bats
+    build="$(mktemp -d)"
+    trap 'rm -rf "$build"' EXIT
+    go build -o "$build/gubia" ./cmd/gubia
+
+    bash_files=(
+        tests/blackbox_cli_exit_codes.bats
+        tests/blackbox_cli_paths.bats
+        tests/blackbox_invocation_agents.bats
+        tests/blackbox_invocation_codex_console.bats
+        tests/blackbox_process_group.bats
+        tests/blackbox_process_memory_limit.bats
+        tests/blackbox_runtime_child_env.bats
+        tests/blackbox_runtime_sigterm.bats
+        tests/blackbox_runtime_state_reread.bats
+        tests/gubia_config_validate.bats
+        tests/gubia_config_validate_fixture.bats
+        tests/gubia_effort_set.bats
+        tests/gubia_help.bats
+        tests/gubia_rotation_fallback_exhausted.bats
+        tests/gubia_run_fixture_drain.bats
+        tests/gubia_run_log_rotation.bats
+        tests/gubia_run_max_iterations.bats
+        tests/gubia_run_resolves_real_agent.bats
+        tests/gubia_run_stop_flock.bats
+        tests/invoke_agent_exit_trap.bats
+        tests/invoke_agent_kill_group.bats
+        tests/invoke_agent_launch.bats
+        tests/invoke_agent_memory_limit.bats
+        tests/invoke_agent_rc_die.bats
+        tests/invoke_agent_sigint_trap.bats
+        tests/invoke_prepare_real_agents.bats
+        tests/require_tools_systemd_run.bats
+        tests/run_acquire_lock.bats
+        tests/run_export_env.bats
+        tests/run_locate_active_task.bats
+        tests/run_prompt.bats
+        tests/run_prune_logs.bats
+        tests/run_reload_state.bats
+        tests/run_resolve_agent.bats
+        tests/run_resolve_plan.bats
+        tests/state_effort_switch_reset.bats
+        tests/state_env.bats
+        tests/state_model_index.bats
+        tests/state_read_no_exec.bats
+        tests/state_roundtrip.bats
+        tests/state_streak_reset.bats
+        tests/state_validate.bats
+    )
+    go_files=()
+    for file in tests/*.bats; do
+        [[ " ${bash_files[*]} " == *" $file "* ]] || go_files+=("$file")
+    done
+
+    status=0
+    GUBIA_BIN="$build/gubia" tests/vendor/bats-core/bin/bats "${go_files[@]}" || status=1
+    GUBIA_BIN="$PWD/gubia" tests/vendor/bats-core/bin/bats "${bash_files[@]}" || status=1
+    exit "$status"
 
 # Runs shellcheck over the repo's bash scripts (none vendored).
 # `xargs -r` avoids failing when there's no *.sh script yet.
