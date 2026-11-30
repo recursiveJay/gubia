@@ -234,6 +234,19 @@ func TestExpandLeavesTheAgentUnchanged(t *testing.T) {
 	}
 }
 
+// Every `@test` case of tests/run_resolve_agent.bats, deleted with the bash
+// engine:
+//   - "resolves the active entry to the correct agent function and model" is
+//     TestFallbackEntry (below): the entry's agent is the one the model names,
+//     and the model is the one the agent was given.
+//   - "dies with exit 2 if the active entry does not exist in GUBIA_MODELS" is
+//     TestFallbackBrokenCatalog "the entry is not a model" and, at the run
+//     level, TestIterationFallbackEntryError "the active entry is not a model"
+//     (internal/engine).
+//   - "dies with exit 2 if the active entry has no associated agent function"
+//     is TestFallbackBrokenCatalog "the agent of the model is not defined" and,
+//     at the run level, TestIterationFallbackEntryError "the active entry's
+//     agent is not defined" (internal/engine).
 func TestFallbackEntry(t *testing.T) {
 	testenv.Clear(t)
 	c, err := Decode([]byte(valid))
@@ -269,8 +282,12 @@ func TestFallbackEntry(t *testing.T) {
 }
 
 // TestFallbackBrokenCatalog covers entries that no invocation can be built
-// from. The first two are the cases of tests/run_resolve_agent.bats. Such a
-// catalog loads: `config validate` and the resolution of the entry reject it.
+// from. Of tests/run_resolve_agent.bats, "dies with exit 2 if the active entry
+// does not exist in [models]" is "the entry is not a model", and "dies with
+// exit 2 if the active entry has no associated agent function" is "the agent of
+// the model is not defined"; their run-level effect (exit 2, no invocation) is
+// TestIterationFallbackEntryError (internal/engine). Such a catalog loads:
+// `config validate` and the resolution of the entry reject it.
 func TestFallbackBrokenCatalog(t *testing.T) {
 	cases := []struct {
 		name  string

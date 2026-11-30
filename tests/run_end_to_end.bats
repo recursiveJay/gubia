@@ -2,8 +2,8 @@
 
 # End-to-end cases of the `run` subcommand, run against the built Go engine
 # with a TOML catalog. They were in run_acquire_lock.bats, run_export_env.bats,
-# run_prompt.bats and run_reload_state.bats, which still call bash functions
-# and so run the bash script; their function cases stay there.
+# run_prompt.bats and run_reload_state.bats. Those files called bash
+# functions only and are gone (their cases live here or in the Go tests).
 #
 # 1. Lock held (from run_acquire_lock.bats): a holder process takes the plan
 #    lockfile and `gubia run` exits 1 without invoking the agent.

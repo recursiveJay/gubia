@@ -128,6 +128,42 @@ func TestIterationStateInvalid(t *testing.T) {
 // A model_index whose level has no fallback list in the catalog aborts the run
 // with exit 2 and FallbackEntry's message, without invoking the agent.
 func TestIterationFallbackEntryError(t *testing.T) {
+	// The broken cases of tests/run_resolve_agent.bats: the entry is not a
+	// model, and the model's agent is not defined. Both leave the catalog
+	// loadable and end the run with exit 2 and FallbackEntry's message.
+	broken := []struct{ name, old, with, want string }{
+		{
+			name: "the active entry is not a model",
+			old:  `low    = ["Fake"]`, with: `low    = ["missing-low"]`,
+			want: "model missing-low from the active fallback list is not defined in [models]",
+		},
+		{
+			name: "the active entry's agent is not defined",
+			old:  `Fake = { agent = "fake", model = "small" }`, with: `Fake = { agent = "ghost", model = "small" }`,
+			want: "model Fake requires agent ghost, but the catalog does not define it",
+		},
+	}
+	for _, tc := range broken {
+		t.Run(tc.name, func(t *testing.T) {
+			content := strings.Replace(iterationCatalog, tc.old, tc.with, 1)
+			planPath, records := iterationRepo(t, content, defaultState())
+
+			var stderr bytes.Buffer
+			code := Run(RunRequest{PlanPath: planPath, MaxIterations: "3"}, &stderr)
+
+			if code != 2 {
+				t.Errorf("code = %d, want 2", code)
+			}
+			want := "gubia: run: " + tc.want + "\n"
+			if got := stderr.String(); !strings.HasSuffix(got, want) {
+				t.Errorf("stderr = %q, want it to end with %q", got, want)
+			}
+			if entries, _ := os.ReadDir(records); len(entries) != 0 {
+				t.Errorf("the agent was invoked: %v", entries)
+			}
+		})
+	}
+
 	catalogWithoutHigh := `
 [agents.fake]
 argv = ["agent"]
@@ -260,6 +296,78 @@ func TestIterationEmptyOverrides(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Every `@test` case of tests/run_reload_state.bats, deleted with the bash
+// engine. `run_reload_state` was the run loop's per-iteration re-read,
+// combining Read/Validate with the streak sentinel and, in the last case, agent
+// invocation:
+//   - "the re-read sees writes made after the startup read" is "sees writes
+//     made after the startup read".
+//   - "the re-read clears the streak sentinel on level change" is "clears the
+//     streak sentinel on a level change".
+//   - "an invalid value written between iterations aborts on the re-read" is
+//     "an invalid value written between iterations aborts the re-read".
+func TestIterationRereadsTheState(t *testing.T) {
+	t.Run("sees writes made after the startup read", func(t *testing.T) {
+		// The agent changes the level and the index of the next iteration, as
+		// `gubia effort set` from another process would, then succeeds.
+		set := "sed -i -e 's/^effort_level=.*/effort_level=high/' " +
+			"-e 's/^model_index=.*/model_index=2/' .gubia/state.env; "
+		planPath, models := catalogRepo(t, guardLists, defaultState(), []string{set + "exit 0", "exit 0"})
+
+		var stderr bytes.Buffer
+		code := Run(RunRequest{PlanPath: planPath, MaxIterations: "2"}, &stderr)
+
+		if code != 0 {
+			t.Errorf("code = %d, want 0; stderr = %q", code, stderr.String())
+		}
+		if got := strings.Join(strings.Fields(readFile(t, models)), " "); got != "m0 m2" {
+			t.Errorf("invoked models = %q, want %q", got, "m0 m2")
+		}
+	})
+
+	t.Run("clears the streak sentinel on a level change", func(t *testing.T) {
+		// A low (list of 3) streak opens at index 2. The new level is high (list
+		// of 4): without the reset the streak would wrap at index 2 after one
+		// more failure, before the fourth index is reached. The four failures
+		// exhaust the new list only because the streak was cleared.
+		set := "sed -i -e 's/^effort_level=.*/effort_level=high/' " +
+			"-e 's/^model_index=.*/model_index=0/' .gubia/state.env; "
+		content := strings.Replace(defaultState(), "model_index=0", "model_index=2", 1)
+		planPath, models := catalogRepo(t, guardLists, content,
+			[]string{"exit 1", set + "exit 1", "exit 1", "exit 1", "exit 1", "exit 1"})
+
+		var stderr bytes.Buffer
+		code := Run(RunRequest{PlanPath: planPath, MaxIterations: "8"}, &stderr)
+
+		if code != 3 {
+			t.Errorf("code = %d, want 3 (the new list is exhausted); stderr = %q", code, stderr.String())
+		}
+		if got := strings.Join(strings.Fields(readFile(t, models)), " "); got != "m2 m0 m0 m1 m2 m3" {
+			t.Errorf("invoked models = %q, want %q", got, "m2 m0 m0 m1 m2 m3")
+		}
+	})
+
+	t.Run("an invalid value written between iterations aborts the re-read", func(t *testing.T) {
+		// The first iteration succeeds; the second re-reads a thinking=maybe.
+		set := "sed -i 's/^thinking=.*/thinking=maybe/' .gubia/state.env; "
+		planPath, models := catalogRepo(t, guardLists, defaultState(), []string{set + "exit 0"})
+
+		var stderr bytes.Buffer
+		code := Run(RunRequest{PlanPath: planPath, MaxIterations: "3"}, &stderr)
+
+		if code != 2 {
+			t.Errorf("code = %d, want 2; stderr = %q", code, stderr.String())
+		}
+		want := "gubia: .gubia/state.env: invalid value for thinking: maybe (expected: true|false)\n"
+		if got := stderr.String(); !strings.HasSuffix(got, want) {
+			t.Errorf("stderr = %q, want it to end with %q", got, want)
+		}
+		if got := strings.Join(strings.Fields(readFile(t, models)), " "); got != "m0" {
+			t.Errorf("invoked models = %q, want %q", got, "m0")
+		}
+	})
 }
 
 // An agent CLI that is not on the PATH ends the run with exit 2, naming the

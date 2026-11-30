@@ -32,13 +32,6 @@ test:
         tests/invoke_agent_sigint_trap.bats
         tests/invoke_prepare_real_agents.bats
         tests/require_tools_systemd_run.bats
-        tests/run_export_env.bats
-        tests/run_locate_active_task.bats
-        tests/run_prompt.bats
-        tests/run_prune_logs.bats
-        tests/run_reload_state.bats
-        tests/run_resolve_agent.bats
-        tests/run_resolve_plan.bats
     )
     go_files=()
     for file in tests/*.bats; do

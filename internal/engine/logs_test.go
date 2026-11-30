@@ -82,7 +82,17 @@ func TestLogsLimit(t *testing.T) {
 	}
 }
 
-// The first four cases are those of tests/run_prune_logs.bats.
+// The five `@test` cases of tests/run_prune_logs.bats, deleted with the bash
+// engine:
+//   - "retains the loop_max_logs most-recent sets and prunes the rest atomically"
+//     is "keeps the most recent sets whole".
+//   - "orders by mtime not numeric prefix: older higher-numbered set is pruned"
+//     is "orders by time and not by number".
+//   - "leaves unrelated non-log files untouched" is "leaves unrelated files".
+//   - "no-op when the set count is at or below the limit" is "does nothing at
+//     the limit".
+//   - "no-op on a missing logs directory" is TestLogsPruneNeverFails "missing
+//     directory".
 func TestLogsPrune(t *testing.T) {
 	at := func(hour int) time.Time { return time.Date(2026, 9, 18, hour, 0, 0, 0, time.UTC) }
 	tests := []struct {

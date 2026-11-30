@@ -33,25 +33,58 @@ func writePlan(t *testing.T, path, content string) {
 	}
 }
 
-func TestPromptHeaderIsTheOneInGubia(t *testing.T) {
+// The header is frozen literally: the contract text of
+// vault/spec/engine.md § "Contract injected per iteration", byte for byte,
+// with ${GUBIA_ROOT} and ${GUBIA_PLAN} as written. It is spelled out here
+// instead of compared with a source file so that an accidental edit of the
+// embedded text fails the test.
+func TestPromptHeaderIsTheFixedContractText(t *testing.T) {
 	testenv.Clear(t)
-	source, err := os.ReadFile("../../gubia")
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, body, found := strings.Cut(string(source), "\nrun_contract_header() {\n  cat <<'EOF'\n")
-	if !found {
-		t.Fatal("gubia has no run_contract_header heredoc")
-	}
-	want, _, found := strings.Cut(body, "\nEOF\n")
-	if !found {
-		t.Fatal("the run_contract_header heredoc does not end")
-	}
-	// The heredoc ends its last line with a newline.
-	want += "\n"
+	want := "## Loop instructions\n" +
+		"\n" +
+		"Each iteration executes **one single** action and stops. Do not chain tasks.\n" +
+		"\n" +
+		"Your plan file is `${GUBIA_PLAN}`, relative to `${GUBIA_ROOT}`\n" +
+		"(both variables are in your environment). Its content is pasted below. Links\n" +
+		"that appear inside the plan are relative to the **plan's directory**, not to\n" +
+		"your current working directory: always compose from `${GUBIA_ROOT}` before\n" +
+		"opening anything.\n" +
+		"\n" +
+		"1. **Locate the next subtask**:\n" +
+		"   - Walk the plan file top to bottom and find the first `- [ ]`.\n" +
+		"   - Every plan entry links to a task file: open it and look inside for the\n" +
+		"     first `- [ ]` subtask. There are no inline tasks in the plan.\n" +
+		"   - If no `- [ ]` remains anywhere → create `stop.md` in the plan's\n" +
+		"     directory, with a brief note (\"plan complete, no pending subtasks\") and\n" +
+		"     **stop**. That file is the signal the engine uses to stop; without it\n" +
+		"     the loop keeps iterating even when there's no work left.\n" +
+		"2. **Execute that single subtask**:\n" +
+		"   - Normal subtask: do it and mark it `[x]`.\n" +
+		"   - `[judge]` subtask: invoke the `judge` skill on the repository, passing it\n" +
+		"     the instructions from the task file. **Never skipped**: a `[judge]`\n" +
+		"     always consumes its iteration, even if you think it's already been\n" +
+		"     judged. If the `judge` skill isn't available in your harness, **stop**\n" +
+		"     without marking anything: don't improvise it.\n" +
+		"   - If the subtask consists of **adding** subtasks or creating a new task\n" +
+		"     file: add them and **don't execute them**; creating tasks is the single\n" +
+		"     action for the iteration.\n" +
+		"   - **Exception (work already done)**: if while inspecting the subtask you\n" +
+		"     discover it's already done, mark it `[x]` **naming concrete evidence on\n" +
+		"     the same line** (path, command, or artifact that proves it) and\n" +
+		"     continue with the next one in this same iteration. If you can't name\n" +
+		"     concrete evidence, the exception doesn't apply and the subtask consumes\n" +
+		"     the iteration normally. Maximum **3** consecutive skips: on the fourth,\n" +
+		"     stop.\n" +
+		"3. **Propagate upward**: after marking a subtask, if **all** of the task\n" +
+		"   file's subtasks are `[x]`, also mark its entry in the plan.\n" +
+		"4. **Success signal**: if and only if you completed the active subtask, end\n" +
+		"   your output with a line that is exactly `SUBTASK_COMPLETED=true` (alone\n" +
+		"   on its line). On failure, partial progress, or doubt, don't emit that\n" +
+		"   token.\n" +
+		"5. **Stop**. Don't look for the next subtask, don't chain iterations.\n"
 
 	if contractHeader != want {
-		t.Errorf("header differs from the one in gubia:\ngot:\n%s\nwant:\n%s", contractHeader, want)
+		t.Errorf("header differs from the fixed contract text:\ngot:\n%s\nwant:\n%s", contractHeader, want)
 	}
 }
 

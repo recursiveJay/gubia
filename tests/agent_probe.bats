@@ -7,8 +7,8 @@
 # What this file pins down is the agent itself — that it fulfills the
 # same contract as the real agents in `agents.sh` and that its
 # executable is invocable from any cwd. That `gubia run` actually invokes
-# it and the dump comes out right is pinned down by `run_export_env.bats`
-# and `run_prompt.bats` end to end.
+# it and the dump comes out right is pinned down by
+# `tests/run_end_to_end.bats` end to end.
 
 load isolation
 

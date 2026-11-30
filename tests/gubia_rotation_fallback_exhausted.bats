@@ -39,12 +39,10 @@ printf '%s\n' "$1" >>"$MARKER"
 exit "${code:-1}"
 CLI
   chmod +x "$bin/rotate-cli"
-  # Test catalog: a 3-model fallback list under `low` (the content of
-  # each entry is irrelevant, only the length counts) and an
-  # `agent_probe` that forwards `$model_index` — a global variable
-  # already re-read by `run_reload_state` — to the fake CLI.
   # Test catalog: a 3-model fallback list under `low` (the model value is
-  # the index, the rest of each entry is irrelevant).
+  # the index, the rest of each entry is irrelevant) and an `agent_probe`
+  # that forwards `$model_index` — which the engine re-reads from
+  # state.env at the start of every iteration — to the fake CLI.
   cat >config/agents.toml <<EOF
 [agents.claude]
 argv = ["$bin/rotate-cli", "{model}", "{prompt_file}"]

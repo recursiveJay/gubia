@@ -1,27 +1,71 @@
-// Cases of tests/state_*.bats and tests/run_reload_state.bats that exercise
-// the `run` loop's in-memory state (the streak sentinel, the model_index
-// range guard against an active list, and `effort set`'s combined reset of
-// both) rather than this package's file read/validate/write. They live with
-// the code they cover:
-//   - tests/state_model_index.bats: its two abortive validation cases
-//     ("non-integer model_index", "negative model_index") ARE covered here,
-//     by TestValidateRanges; the non-abortive cases of
-//     `state_guard_model_index` are TestGuardModelIndex (internal/engine).
-//   - tests/state_validate.bats: "out-of-range model_index guard of the
-//     active list does not abort: resets to 0" is TestGuardModelIndex; its
-//     other three cases ARE covered here, by
-//     TestValidateAcceptsDefaults/TestValidateRanges.
-//   - tests/state_streak_reset.bats: all 6 cases are TestRotationStreakReset
-//     (internal/engine).
-//   - tests/state_effort_switch_reset.bats: the two level-change cases are
-//     TestEffortSwitchResetsModelIndexAndStreak (internal/engine) and the
-//     no-change control is TestRotationStreakReset's "the same level keeps
-//     it"; `cmd_effort_set`'s own write of the level and of model_index=0 is
-//     TestEffortSetWritesLevelAndModelIndex (cmd/gubia).
-//   - tests/run_reload_state.bats: all 4 cases (`run_reload_state` is the
-//     run loop's per-iteration re-read, combining Read/Validate with the
-//     streak sentinel and, in the last case, agent invocation).
 package state
+
+// Every `@test` case of the six tests/state_*.bats files, with the Go test
+// that covers it. Those files called bash functions and were deleted with the
+// bash engine; they live in the package of the code they exercise.
+//
+// tests/state_read_no_exec.bats:
+//   - "a \$(rm -rf ~) value in state.env stays literal and does not execute"
+//     is TestReadNeverExecutesValues.
+//
+// tests/state_roundtrip.bats:
+//   - "state_set persists the value: it is re-read from disk after writing"
+//     is TestWriteThenReadRoundTrip.
+//   - "state_set persists the value after reopening the file in a new process"
+//     is TestWriteThenReadRoundTrip (Write then a fresh Read).
+//
+// tests/state_validate.bats:
+//   - "valid effort_level (low|medium|high) does not abort"
+//     is TestValidateAcceptsEveryValidEffortLevelAndThinking.
+//   - "out-of-range effort_level aborts with exit 2 naming key and value"
+//     is TestValidateRanges "bad effort_level".
+//   - "valid thinking (true|false) does not abort"
+//     is TestValidateAcceptsEveryValidEffortLevelAndThinking.
+//   - "out-of-range thinking aborts with exit 2 naming key and value"
+//     is TestValidateRanges "bad thinking".
+//   - "out-of-range model_index guard of the active list does not abort: resets to 0"
+//     is TestGuardModelIndex (internal/engine).
+//
+// tests/state_streak_reset.bats (all TestRotationStreakReset, internal/engine):
+//   - "changing effort_level between re-reads resets the streak sentinel"
+//     is "a level change ends the streak".
+//   - "without an effort_level change the sentinel is preserved"
+//     is "the same level keeps it".
+//   - "the first read does not reset (there can be no prior streak)"
+//     is "the first read ends nothing".
+//   - "resetting once does not reset again without a second change"
+//     is "only the first failure sets the index".
+//   - "returning to the original level after a change also resets (level ≠ prev, not a fixed order)"
+//     is "going back to a level is a change".
+//   - "the sentinel is not persisted in state.env"
+//     is TestEffortSwitchResetsModelIndexAndStreak (internal/engine), which
+//     checks state.env keeps its 6 lines and holds no streak key.
+//
+// tests/state_effort_switch_reset.bats:
+//   - "medium (list of 4) -> low (list of 3): model_index and streak are reset"
+//     is TestEffortSwitchResetsModelIndexAndStreak "medium (4) to low (3)".
+//   - "low (list of 3) -> high (list of 4): model_index and streak are reset"
+//     is TestEffortSwitchResetsModelIndexAndStreak "low (3) to high (4)".
+//   - "without a level change, a model_index out of the new list is not corrected on its own"
+//     is TestRotationStreakReset "the same level keeps it" (the sentinel) and
+//     TestGuardModelIndex "within the list of 4, the last index is used" (the
+//     state is left untouched).
+//
+// tests/state_model_index.bats:
+//   - "model_index out of range of the active list returns to 0 with a stderr warning and without aborting"
+//     is TestGuardModelIndex "the length of the list of 3 falls back to 0".
+//   - "model_index within range is preserved"
+//     is TestGuardModelIndex "within the list of 4, the last index is used" and
+//     "index 0 of the list of 3 is used".
+//   - "the out-of-range warning goes to stderr"
+//     is TestGuardModelIndex's warning assertion.
+//   - "empty list (length 0) also resets"
+//     is TestFixModelIndexRangeEmptyList (internal/engine), the listed fix: an
+//     empty list exits 2 instead of resetting to 0.
+//   - "non-integer model_index is still aborting validation (exit 2)"
+//     is TestValidateRanges "non-numeric model_index".
+//   - "negative model_index is also aborting validation (exit 2)"
+//     is TestValidateRanges "negative model_index".
 
 import (
 	"bytes"

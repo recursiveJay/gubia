@@ -33,7 +33,8 @@ what is easy to lose, not a full description.
 - Output mode `file`: the console file replaces `.out` (empty if missing).
 - Logs `<seq>.{prompt,out,err,console}`: sequence inferred from disk, pruned by
   mtime in whole sets, never fatal.
-- Contract header verbatim (pinned by `tests/run_prompt.bats`).
+- Contract header verbatim (pinned by
+  `TestPromptHeaderIsTheFixedContractText`, `internal/plan/prompt_test.go`).
 - No per-iteration timeout.
 
 ## Fix (each one listed as a difference, with a test)
