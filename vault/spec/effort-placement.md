@@ -9,8 +9,8 @@ and the model only reviews what the script could not classify.
 
 - `gubia effort set <level>` writes `effort_level` and resets `model_index`
   in `.gubia/state.env`. The level is **global and persistent**: it holds
-  until the next `[effort …]`, across task files too (`engine.md`,
-  "Consistency when changing effort level").
+  until the next `[effort …]`, across task files too (`engine.md`, "Local
+  state": "`effort set` updates only `effort_level` and `model_index`").
 - An `[effort …]` must be a standalone subtask, never an inline tag: the
   engine reloads `state.env` at the start of the next iteration, so an
   inline tag makes its own subtask run with the old model

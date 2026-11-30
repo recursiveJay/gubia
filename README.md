@@ -9,7 +9,7 @@ accumulate.
 
 ## How it works
 
-`gubia` is a bash engine that drains a markdown task plan: it locates the
+`gubia` is a Go engine that drains a markdown task plan: it locates the
 next pending subtask, injects it (with a fixed contract) into a CLI agent,
 captures the exit code, and rotates through a fallback list of models on
 failure. It has no opinion about the domain, it only finds `- [ ]`, hands
@@ -33,31 +33,34 @@ plan explaining why it stopped, for a human to review.
 
 - At least one of the supported CLI agents on `PATH`: `claude`, `codex`,
   `omp`, or `devin`.
-- `bash` ≥ 4.4.
+- Go ≥ 1.24, only to build the `gubia` binary (`go build ./cmd/gubia`).
 - `just`, optional, only to install with the recipes below.
 
 **The harness is optional and pluggable.** gubia doesn't depend on any
-specific agent, the four above ship in [`config/agents.sh`](config/agents.sh)
-as `agent_*` functions with a common contract. Don't use one? Delete its
-entry from your fallback lists in `agents.sh` so `gubia config validate`
-doesn't fail preflight expecting it. Want to add another (Gemini, etc.)?
-Write an `agent_<name>` function following the same contract and reference
-it from a fallback list. Details in `catalog.md` (see [Documentation](#documentation)).
+specific agent, the four above ship in
+[`config/agents.toml`](config/agents.toml) as `[agents.<name>]` tables with
+a common contract (`argv`, `prompt`, `output`, `skills_dir`). Don't use one?
+Remove its models from your fallback lists in `agents.toml` so
+`gubia config validate` doesn't fail preflight expecting it. Want to add
+another (Gemini, etc.)? Add an `[agents.<name>]` table following the same
+contract and reference one of its models from a fallback list. Details in
+`catalog.md` (see [Documentation](#documentation)).
 
 ## Installation
 
 With `just` installed, three recipes cover everything needed:
 
 ```sh
-just install-config   # symlinks the gubia binary + installs the agent catalog
+just install-config   # builds the gubia binary + installs the agent catalog
 just sync-skills       # projects skills/ onto every harness present on the machine
-just test              # optional: runs the bats-core test suite
+just test              # runs the Go unit tests and the bats-core suite
 ```
 
-Without `just`, do the equivalent by hand: symlink `gubia` onto your `PATH`,
-copy `config/agents.sh` to `~/.config/gubia/agents.sh`, and copy each
-`skills/<name>/` directory into your harness's skills layout. Details in
-`installation.md` (see [Documentation](#documentation)).
+Without `just`, do the equivalent by hand: build `gubia` with
+`go build -o ~/.local/bin/gubia ./cmd/gubia`, copy `config/agents.toml` to
+`~/.config/gubia/agents.toml`, and copy each `skills/<name>/` directory into
+your harness's skills layout. Details in `installation.md` (see
+[Documentation](#documentation)).
 
 ## Documentation
 
