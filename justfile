@@ -67,23 +67,32 @@ sync-skills:
 
 # Installs on the machine what `gubia config validate` requires before
 # `gubia run` can start (see `vault/spec/installation.md`): the `gubia`
-# binary on the user's PATH and the global `agents.sh` catalog at
+# binary on the user's PATH and the global `agents.toml` catalog at
 # `~/.config/gubia/`. Human/engine config, never an iteration's: only the
-# human runs this, same as sync-skills, and it overwrites whatever is
-# installed under that name — the repo is the source.
+# human runs this, same as sync-skills.
 #
-# `gubia` is symlinked so a later `git pull` doesn't require reinstalling;
-# `agents.sh` is copied because the file itself is the user's editable
-# catalog config on that machine, not an artifact that should track the
-# repo live.
+# The binary is built from this checkout and overwrites whatever is installed
+# under that name, so a later `git pull` requires running this again.
+# `install` removes the destination before it writes: a symlink is replaced
+# and its target is left alone. `agents.toml` is the user's editable catalog
+# on that machine, so it is installed only when nothing has that name.
 install-config:
     #!/usr/bin/env bash
     set -euo pipefail
+    build="$(mktemp -d)"
+    trap 'rm -rf "$build"' EXIT
+    go build -o "$build/gubia" ./cmd/gubia
     mkdir -p "$HOME/.local/bin" "$HOME/.config/gubia"
-    ln -sf "$(pwd)/gubia" "$HOME/.local/bin/gubia"
-    echo "installed: $HOME/.local/bin/gubia -> $(pwd)/gubia"
-    cp "config/agents.sh" "$HOME/.config/gubia/agents.sh"
-    echo "installed: $HOME/.config/gubia/agents.sh"
+    install -T -m 755 "$build/gubia" "$HOME/.local/bin/gubia"
+    echo "installed: $HOME/.local/bin/gubia"
+    catalog="$HOME/.config/gubia/agents.toml"
+    # `-L` also keeps a dangling symlink, which `-e` does not see.
+    if [ -e "$catalog" ] || [ -L "$catalog" ]; then
+        echo "kept: $catalog already exists"
+    else
+        cp config/agents.toml "$catalog"
+        echo "installed: $catalog"
+    fi
     if ! command -v gubia >/dev/null 2>&1; then
         echo "warning: $HOME/.local/bin is not on your PATH; add it to invoke 'gubia' directly" >&2
     fi
