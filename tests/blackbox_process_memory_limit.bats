@@ -69,7 +69,7 @@ iterate() {
     "HOME=$repo/home" \
     "FAKE_CLI_RECORD_DIR=$records" \
     "FAKE_SYSTEMD_RUN_DIR=$wrapped" \
-    "GUBIA_AGENTS_SH=$BATS_TEST_DIRNAME/../config/agents.sh" \
+    "GUBIA_AGENTS_TOML=$BATS_TEST_DIRNAME/../config/agents.toml" \
     sh -c 'exec "$@" 2>engine.err' sh "$GUBIA_BIN" run plan/plan.md 2
 
   printf '%s\n' "$output"

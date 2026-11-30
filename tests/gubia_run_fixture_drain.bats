@@ -77,7 +77,7 @@ ticks() {
   # Preflight green before launching (task 10's happy path:
   # `config validate` first, `gubia run` after).
   install_all
-  GUBIA_AGENTS_SH="$repo/config/agents.sh" HOME="$home" \
+  GUBIA_AGENTS_TOML="$repo/config/agents.toml" HOME="$home" \
     run "$GUBIA_BIN" config validate
   [ "$status" -eq 0 ]
   [ -z "$output" ]
@@ -89,7 +89,7 @@ ticks() {
   # Cap 10, roomy over the 4 drain turns (3 subtasks + 1 that creates
   # the stop file) and bounding the worst case: if the loop hung,
   # `timeout` kills the test in 60s.
-  GUBIA_AGENTS_SH="$repo/config/agents.sh" HOME="$home" \
+  GUBIA_AGENTS_TOML="$repo/config/agents.toml" HOME="$home" \
     run timeout 60 "$GUBIA_BIN" run plan/plan.md 10
   [ "$status" -eq 0 ]
   # Normal exit via stop file, NOT via cap (two distinct exit 0s).

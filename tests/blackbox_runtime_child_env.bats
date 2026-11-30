@@ -75,7 +75,7 @@ engine() {
     "PWD=$link" \
     "FAKE_CLI_RECORD_DIR=$records" \
     "FAKE_WRAPPED=$scratch/wrapped" \
-    "GUBIA_AGENTS_SH=$BATS_TEST_DIRNAME/../config/agents.sh" \
+    "GUBIA_AGENTS_TOML=$BATS_TEST_DIRNAME/../config/agents.toml" \
     LC_ALL=C.UTF-8 \
     GUBIA_ROOT=/inherited/root \
     GUBIA_PLAN=inherited/plan.md \

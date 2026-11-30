@@ -23,7 +23,7 @@ setup() {
   records="$repo/records"
   record="$records/1"
   prompt="$repo/.gubia/logs/1.prompt"
-  catalog="$BATS_TEST_DIRNAME/../config/agents.sh"
+  catalog="$BATS_TEST_DIRNAME/../config/agents.toml"
   mkdir -p "$bin" "$repo/home" "$repo/plan" "$repo/.gubia"
   cd "$repo" || return
   # Blank lines, non-ASCII text and no final newline: any rewrite of the plan on
@@ -58,7 +58,7 @@ launch() {
     "PATH=$bin:/usr/bin:/bin" \
     "HOME=$repo/home" \
     "FAKE_CLI_RECORD_DIR=$records" \
-    "GUBIA_AGENTS_SH=$catalog" \
+    "GUBIA_AGENTS_TOML=$catalog" \
     "$GUBIA_BIN" run plan/plan.md 1 <<<'engine stdin'
 
   printf '%s\n' "$output"
@@ -68,10 +68,10 @@ launch() {
 }
 
 launch_codex() {
-  catalog="$repo/agents.sh"
-  sed '/^declare -ra GUBIA_FALLBACK_HIGH=(/,/^)/c\declare -ra GUBIA_FALLBACK_HIGH=(codex-medium)' \
-    "$BATS_TEST_DIRNAME/../config/agents.sh" >"$catalog"
-  grep -qx 'declare -ra GUBIA_FALLBACK_HIGH=(codex-medium)' "$catalog"
+  catalog="$repo/agents.toml"
+  sed 's/^high[[:space:]]*=.*/high = ["codex-medium"]/' \
+    "$BATS_TEST_DIRNAME/../config/agents.toml" >"$catalog"
+  grep -qxF 'high = ["codex-medium"]' "$catalog"
   launch codex 0 "$1"
 }
 
@@ -84,7 +84,7 @@ assert_argv() {
 # are exactly the `name=value` arguments.
 assert_added_env() {
   local expected="$repo/env.expected"
-  local given='PATH|HOME|FAKE_CLI_RECORD_DIR|GUBIA_AGENTS_SH'
+  local given='PATH|HOME|FAKE_CLI_RECORD_DIR|GUBIA_AGENTS_TOML'
   local engine='GUBIA_ROOT|GUBIA_PLAN|LC_ALL|effort_level|fallback_list|model_index|thinking|memory_max|loop_max_logs'
   local shell='PWD|OLDPWD|SHLVL|_'
   : >"$expected"

@@ -1,0 +1,44 @@
+# agents.toml — agent catalog of the `repo-minimal` fixture.
+#
+# The four agents all run the fixture's fake CLI (`fake-cli.sh`, scripted exit
+# codes, no network or credentials). The path is relative: the engine runs
+# from the root of the repo, where the tests copy the fixture and cd into it.
+# The fake CLI reads the prompt file it is given and drains the plan on disk.
+#
+# The four agents exist so that `config validate` finds the skills of every
+# harness; the levels map to them as the shipped catalog does.
+
+[agents.codex]
+argv = ["./fake-cli.sh", "--prompt", "{prompt_file}"]
+prompt = "file"
+output = "stdout"
+skills_dir = "~/.codex/skills"
+
+[agents.claude]
+argv = ["./fake-cli.sh", "--prompt", "{prompt_file}"]
+prompt = "file"
+output = "stdout"
+skills_dir = "~/.claude/skills"
+
+[agents.omp]
+argv = ["./fake-cli.sh", "--prompt", "{prompt_file}"]
+prompt = "file"
+output = "stdout"
+skills_dir = "~/.omp/agent/skills"
+
+[agents.devin]
+argv = ["./fake-cli.sh", "--prompt", "{prompt_file}"]
+prompt = "file"
+output = "stdout"
+skills_dir = "~/.config/devin/skills"
+
+[models]
+codex-low     = { agent = "codex",  model = "fake-low" }
+claude-medium = { agent = "claude", model = "fake-medium" }
+omp-medium    = { agent = "omp",    model = "fake-medium" }
+devin-medium  = { agent = "devin",  model = "fake-medium" }
+
+[fallback]
+low    = ["codex-low"]
+medium = ["claude-medium", "omp-medium", "devin-medium"]
+high   = ["claude-medium"]

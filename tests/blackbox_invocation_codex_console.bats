@@ -21,15 +21,15 @@ setup() {
   repo="$(cd "$(mktemp -d)" && pwd -P)"
   bin="$repo/bin"
   logs="$repo/.gubia/logs"
-  catalog="$repo/agents.sh"
+  catalog="$repo/agents.toml"
   # What the fake codex writes to the console file; absent, it creates no file.
   message="$repo/message"
   mkdir -p "$bin" "$repo/home" "$repo/plan" "$repo/.gubia"
   cd "$repo" || return
   printf '# Plan\n\n- [ ] [00. task](task/00.md)\n' >plan/plan.md
-  sed '/^declare -ra GUBIA_FALLBACK_HIGH=(/,/^)/c\declare -ra GUBIA_FALLBACK_HIGH=(codex-medium codex-low)' \
-    "$BATS_TEST_DIRNAME/../config/agents.sh" >"$catalog"
-  grep -qx 'declare -ra GUBIA_FALLBACK_HIGH=(codex-medium codex-low)' "$catalog"
+  sed 's/^high[[:space:]]*=.*/high = ["codex-medium", "codex-low"]/' \
+    "$BATS_TEST_DIRNAME/../config/agents.toml" >"$catalog"
+  grep -qxF 'high = ["codex-medium", "codex-low"]' "$catalog"
   printf '%s\n' \
     'effort_level=high' \
     'fallback_list=default' \
@@ -70,7 +70,7 @@ iterate() {
   run env -i \
     "PATH=$bin:/usr/bin:/bin" \
     "HOME=$repo/home" \
-    "GUBIA_AGENTS_SH=$catalog" \
+    "GUBIA_AGENTS_TOML=$catalog" \
     "FAKE_CODEX_MESSAGE=$message" \
     "FAKE_CODEX_EXIT_CODE=$1" \
     "$GUBIA_BIN" run plan/plan.md 1

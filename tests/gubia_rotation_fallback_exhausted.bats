@@ -8,15 +8,15 @@
 #
 # The fake CLI consumes, invocation by invocation, a list of exit codes
 # scripted in advance in a file (`exit_queue.txt`) and leaves a trace
-# of the `model_index` it was invoked with (`marker.txt`): this way,
-# from outside the process, both the circular wrap of the index and the
-# rc each iteration saw are observed.
+# of the model it was invoked with (`marker.txt`): this way, from outside
+# the process, both the circular wrap of the index and the rc each
+# iteration saw are observed.
 #
-# The test catalog's `agent_probe` reads `$model_index` directly — it
-# is a bash function sourced in the same process as `gubia run`, not a
-# separate binary — so the value it packages into the fake CLI's
-# environment is the one `run_reload_state` just re-read for that
-# iteration, the same one the circular rotation moves.
+# Each of the three models of the test catalog is the same agent with a
+# different `model` value ("0", "1", "2"); the agent's argv passes that
+# value to the fake CLI as `{model}`. The model the engine selects for an
+# iteration is therefore the `model_index` of that iteration, and the
+# marker records it.
 
 load isolation
 
@@ -35,7 +35,7 @@ seq=1
 [ -f "$SEQ_STATE" ] && seq="$(cat "$SEQ_STATE")"
 printf '%s\n' "$((seq + 1))" >"$SEQ_STATE"
 code="$(sed -n "${seq}p" "$EXIT_QUEUE")"
-printf '%s\n' "$MODEL_INDEX" >>"$MARKER"
+printf '%s\n' "$1" >>"$MARKER"
 exit "${code:-1}"
 CLI
   chmod +x "$bin/rotate-cli"
@@ -43,24 +43,25 @@ CLI
   # each entry is irrelevant, only the length counts) and an
   # `agent_probe` that forwards `$model_index` — a global variable
   # already re-read by `run_reload_state` — to the fake CLI.
-  cat >config/agents.sh <<EOF
-declare -rA GUBIA_MODELS=(
-  [m0]='claude fake-0'
-  [m1]='claude fake-1'
-  [m2]='claude fake-2'
-)
-declare -ra GUBIA_FALLBACK_LOW=(m0 m1 m2)
-agent_claude() {
-  GUBIA_PROMPT_MODE='file'
-  GUBIA_OUTPUT_MODE='stdout'
-  GUBIA_ARGV=("$bin/rotate-cli")
-  GUBIA_ENV=(
-    "MODEL_INDEX=\$model_index"
-    "EXIT_QUEUE=$repo/exit_queue.txt"
-    "SEQ_STATE=$repo/seq_state.txt"
-    "MARKER=$repo/marker.txt"
-  )
-}
+  # Test catalog: a 3-model fallback list under `low` (the model value is
+  # the index, the rest of each entry is irrelevant).
+  cat >config/agents.toml <<EOF
+[agents.claude]
+argv = ["$bin/rotate-cli", "{model}", "{prompt_file}"]
+env = { EXIT_QUEUE = "$repo/exit_queue.txt", SEQ_STATE = "$repo/seq_state.txt", MARKER = "$repo/marker.txt" }
+prompt = "file"
+output = "stdout"
+skills_dir = "~/.claude/skills"
+
+[models]
+m0 = { agent = "claude", model = "0" }
+m1 = { agent = "claude", model = "1" }
+m2 = { agent = "claude", model = "2" }
+
+[fallback]
+low    = ["m0", "m1", "m2"]
+medium = ["m0", "m1", "m2"]
+high   = ["m0", "m1", "m2"]
 EOF
   printf '# Plan\n- [ ] [00. task](plan/00.md)\n' >plan/plan.md
   cat >.gubia/state.env <<'ENV'
@@ -84,7 +85,7 @@ markers() {
 
 @test "circular rotation: fail, fail, success resets the streak, fails again and wraps the index" {
   printf '1\n1\n0\n1\n1\n0\n' >exit_queue.txt
-  GUBIA_AGENTS_SH="$repo/config/agents.sh" \
+  GUBIA_AGENTS_TOML="$repo/config/agents.toml" \
     run "$GUBIA_BIN" run plan/plan.md 6
   [ "$status" -eq 0 ]
   # model_index sequence observed by each invocation: 0,1 fail (rotates
@@ -98,7 +99,7 @@ markers() {
 @test "streak sentinel exhaustion: three consecutive failures with no success in between abort with fallback-exhausted" {
   printf '1\n1\n1\n1\n1\n' >exit_queue.txt
   [ ! -e "$repo/plan/stop.md" ]
-  GUBIA_AGENTS_SH="$repo/config/agents.sh" \
+  GUBIA_AGENTS_TOML="$repo/config/agents.toml" \
     run "$GUBIA_BIN" run plan/plan.md 5
   [ "$status" -eq 3 ]
   [ -f "$repo/plan/stop.md" ]

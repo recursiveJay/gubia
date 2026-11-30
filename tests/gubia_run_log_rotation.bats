@@ -83,11 +83,11 @@ retained_prefixes() {
 @test "a drained run with loop_max_logs=2 keeps at most 2 recent iteration sets" {
   install_all
   write_state 2
-  GUBIA_AGENTS_SH="$repo/config/agents.sh" HOME="$home" \
+  GUBIA_AGENTS_TOML="$repo/config/agents.toml" HOME="$home" \
     run "$GUBIA_BIN" config validate
   [ "$status" -eq 0 ]
 
-  GUBIA_AGENTS_SH="$repo/config/agents.sh" HOME="$home" \
+  GUBIA_AGENTS_TOML="$repo/config/agents.toml" HOME="$home" \
     run timeout 60 "$GUBIA_BIN" run plan/plan.md 10
   [ "$status" -eq 0 ]
   grep -q 'stop file present' <<<"$output"
@@ -112,11 +112,11 @@ retained_prefixes() {
 @test "loop_max_logs=1 keeps exactly the current set after a drained run" {
   install_all
   write_state 1
-  GUBIA_AGENTS_SH="$repo/config/agents.sh" HOME="$home" \
+  GUBIA_AGENTS_TOML="$repo/config/agents.toml" HOME="$home" \
     run "$GUBIA_BIN" config validate
   [ "$status" -eq 0 ]
 
-  GUBIA_AGENTS_SH="$repo/config/agents.sh" HOME="$home" \
+  GUBIA_AGENTS_TOML="$repo/config/agents.toml" HOME="$home" \
     run timeout 60 "$GUBIA_BIN" run plan/plan.md 10
   [ "$status" -eq 0 ]
   grep -q 'stop file present' <<<"$output"
@@ -136,14 +136,14 @@ retained_prefixes() {
 @test "two consecutive runs write strictly non-overlapping, monotonic prefixes" {
   install_all
   write_state 20
-  GUBIA_AGENTS_SH="$repo/config/agents.sh" HOME="$home" \
+  GUBIA_AGENTS_TOML="$repo/config/agents.toml" HOME="$home" \
     run "$GUBIA_BIN" config validate
   [ "$status" -eq 0 ]
 
   # First run drains the 3 subtasks and stops via the ceiling (no stop
   # file), writing sets 1, 2 and 3 (well under the 20-set limit, so
   # nothing is pruned).
-  GUBIA_AGENTS_SH="$repo/config/agents.sh" HOME="$home" \
+  GUBIA_AGENTS_TOML="$repo/config/agents.toml" HOME="$home" \
     run "$GUBIA_BIN" run plan/plan.md 3
   [ "$status" -eq 0 ]
   grep -q 'max_iterations reached' <<<"$output"
@@ -155,7 +155,7 @@ retained_prefixes() {
   # creates stop.md. The monotonic log sequence number continues from
   # the highest existing prefix (3), so this round writes set 4 —
   # never colliding with the first run's `1`/`2`/`3`.
-  GUBIA_AGENTS_SH="$repo/config/agents.sh" HOME="$home" \
+  GUBIA_AGENTS_TOML="$repo/config/agents.toml" HOME="$home" \
     run "$GUBIA_BIN" run plan/plan.md 3
   [ "$status" -eq 0 ]
   grep -q 'stop file present' <<<"$output"

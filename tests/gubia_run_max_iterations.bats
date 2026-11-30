@@ -12,10 +12,11 @@
 # different from the requested one, and that is exactly what these tests
 # measure.
 #
-# The default 500 is not exercised by launching 500 iterations —that would
-# be 500 processes per test— but over `run_resolve_max_iterations` with the
-# script sourced, which is the function that sets it. What is exercised
-# for real, with the whole engine, is the counting with small ceilings.
+# The default 500 is not exercised here: launching 500 iterations would be
+# 500 processes per test. It is covered by `TestCLIDispatchRunDefaultMaxIterations`
+# (cmd/gubia/main_test.go), which runs the engine with and without a ceiling
+# and reads the "iteration 1 of 500" of the stop message. What is exercised
+# here, with the whole engine, is the counting with small ceilings.
 
 load isolation
 
@@ -36,17 +37,21 @@ printf 'tick\n' >>"$AGENT_MARKER"
 exit 0
 CLI
   chmod +x "$bin/tick-cli"
-  cat >config/agents.sh <<EOF
-declare -rA GUBIA_MODELS=([claude-test]='claude fake')
-declare -ra GUBIA_FALLBACK_LOW=(claude-test)
-declare -ra GUBIA_FALLBACK_MEDIUM=(claude-test)
-declare -ra GUBIA_FALLBACK_HIGH=(claude-test)
-agent_claude() {
-  GUBIA_PROMPT_MODE='file'
-  GUBIA_OUTPUT_MODE='stdout'
-  GUBIA_ARGV=("$bin/tick-cli")
-  GUBIA_ENV=("AGENT_MARKER=$repo/agent.marker")
-}
+  cat >config/agents.toml <<EOF
+[agents.claude]
+argv = ["$bin/tick-cli", "{prompt_file}"]
+env = { AGENT_MARKER = "$repo/agent.marker" }
+prompt = "file"
+output = "stdout"
+skills_dir = "~/.claude/skills"
+
+[models]
+claude-test = { agent = "claude", model = "fake" }
+
+[fallback]
+low    = ["claude-test"]
+medium = ["claude-test"]
+high   = ["claude-test"]
 EOF
   printf '# Plan\n- [ ] [00. task](plan/00.md)\n' >plan/plan.md
 }
@@ -61,7 +66,7 @@ ticks() {
 }
 
 @test "the loop makes exactly max_iterations turns and stops with exit 0" {
-  GUBIA_AGENTS_SH="$repo/config/agents.sh" \
+  GUBIA_AGENTS_TOML="$repo/config/agents.toml" \
     run "$GUBIA_BIN" run plan/plan.md 3
   [ "$status" -eq 0 ]
   [ "$(ticks)" -eq 3 ]
@@ -74,14 +79,14 @@ ticks() {
 
 @test "max_iterations=1 invokes the agent exactly once" {
   # The edge case of `<=`: with `<` there would be no invocation.
-  GUBIA_AGENTS_SH="$repo/config/agents.sh" \
+  GUBIA_AGENTS_TOML="$repo/config/agents.toml" \
     run "$GUBIA_BIN" run plan/plan.md 1
   [ "$status" -eq 0 ]
   [ "$(ticks)" -eq 1 ]
 }
 
 @test "the counter numbers the logs of each turn and does not overwrite them" {
-  GUBIA_AGENTS_SH="$repo/config/agents.sh" \
+  GUBIA_AGENTS_TOML="$repo/config/agents.toml" \
     run "$GUBIA_BIN" run plan/plan.md 3
   [ "$status" -eq 0 ]
   # A counter that did not advance would write three times over `1.*`.
@@ -92,11 +97,11 @@ ticks() {
 }
 
 @test "the ceiling is not persisted: two consecutive invocations each spend their full quota" {
-  GUBIA_AGENTS_SH="$repo/config/agents.sh" \
+  GUBIA_AGENTS_TOML="$repo/config/agents.toml" \
     run "$GUBIA_BIN" run plan/plan.md 2
   [ "$status" -eq 0 ]
   [ "$(ticks)" -eq 2 ]
-  GUBIA_AGENTS_SH="$repo/config/agents.sh" \
+  GUBIA_AGENTS_TOML="$repo/config/agents.toml" \
     run "$GUBIA_BIN" run plan/plan.md 2
   [ "$status" -eq 0 ]
   [ "$(ticks)" -eq 4 ]
@@ -106,7 +111,7 @@ ticks() {
   # The ceiling is a limit, not a commitment: the other normal exit
   # still rules and stops on the first turn, without invoking the agent.
   printf 'parada\n' >plan/stop.md
-  GUBIA_AGENTS_SH="$repo/config/agents.sh" \
+  GUBIA_AGENTS_TOML="$repo/config/agents.toml" \
     run "$GUBIA_BIN" run plan/plan.md 5
   [ "$status" -eq 0 ]
   [ "$(ticks)" -eq 0 ]
@@ -115,7 +120,7 @@ ticks() {
 }
 
 @test "the positional alias accepts the ceiling just like the subcommand" {
-  GUBIA_AGENTS_SH="$repo/config/agents.sh" \
+  GUBIA_AGENTS_TOML="$repo/config/agents.toml" \
     run "$GUBIA_BIN" plan/plan.md 2
   [ "$status" -eq 0 ]
   [ "$(ticks)" -eq 2 ]
@@ -125,7 +130,7 @@ ticks() {
   local bad
   for bad in 0 -1 abc 2.5 ' '; do
     rm -f "$repo/agent.marker"
-    GUBIA_AGENTS_SH="$repo/config/agents.sh" \
+    GUBIA_AGENTS_TOML="$repo/config/agents.toml" \
       run "$GUBIA_BIN" run plan/plan.md "$bad"
     [ "$status" -eq 2 ]
     grep -q 'invalid max_iterations' <<<"$output"
@@ -135,21 +140,9 @@ ticks() {
 }
 
 @test "an absent catalog (neither local nor home) dies with exit 2 without taking the lock" {
-  rm config/agents.sh
+  rm config/agents.toml
   HOME="$BATS_TEST_TMPDIR" run "$GUBIA_BIN" run plan/plan.md 1
   [ "$status" -eq 2 ]
   grep -q 'agent catalog not found' <<<"$output"
   [ ! -e "$repo/.gubia/plan-plan.md.lock" ]
-}
-
-@test "with no argument, the default ceiling is 500" {
-  # shellcheck source=/dev/null
-  source "$GUBIA_BIN"
-  run_resolve_max_iterations
-  [ "$run_max_iterations" -eq 500 ]
-  # Empty is the same as absent: it is what arrives from the `${3:-}` of
-  # the dispatch when no third argument was written.
-  run_max_iterations=
-  run_resolve_max_iterations ''
-  [ "$run_max_iterations" -eq 500 ]
 }

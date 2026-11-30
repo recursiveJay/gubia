@@ -163,7 +163,7 @@ teardown() {
   run env -i \
     "PATH=$bin:/usr/bin:/bin" \
     "HOME=$repo/home" \
-    "GUBIA_AGENTS_SH=$BATS_TEST_DIRNAME/../config/agents.sh" \
+    "GUBIA_AGENTS_TOML=$BATS_TEST_DIRNAME/../config/agents.toml" \
     "FAKE_AGENT_DIR=$agent" \
     python3 waiter.py "$GUBIA_BIN" "$agent"
 

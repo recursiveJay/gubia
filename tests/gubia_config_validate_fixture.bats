@@ -7,9 +7,8 @@
 # Difference from `gubia_config_validate.bats`: that one composes the
 # temporary repo by hand (`mktemp -d` + catalog written by the test,
 # sibling of the task 04-06 suites); this one exercises the real fixture
-# committed in `tests/fixtures/repo-minimal` — its `config/agents.sh` with
-# the arrays and the fixture's `agent_probe`, not a catalog invented
-# here. The copy to a temporary directory (`cp -a`, not the other tests)
+# committed in `tests/fixtures/repo-minimal` — its `config/agents.toml`, not a
+# catalog invented here. The copy to a temporary directory (`cp -a`, not the other tests)
 # isolates the fixture: `state_ensure` writes its `.gubia/state.env` in
 # the copy, and any future effect of the loop falls outside the
 # controlled tree.
@@ -68,7 +67,7 @@ install_all() {
 
 @test "config validate over the repo-minimal fixture exits 0 (preflight green)" {
   install_all
-  GUBIA_AGENTS_SH="$repo/config/agents.sh" HOME="$home" \
+  GUBIA_AGENTS_TOML="$repo/config/agents.toml" HOME="$home" \
     run "$GUBIA_BIN" config validate
   [ "$status" -eq 0 ]
   # Green = silence: any preflight diagnostic line is a warning that a

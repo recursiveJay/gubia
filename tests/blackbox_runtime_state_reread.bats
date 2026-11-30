@@ -80,7 +80,7 @@ engine() {
     "RECORDING_CLI=$BATS_TEST_DIRNAME/fixtures/recording-cli.sh" \
     "FAKE_CLI_RECORD_DIR=$records" \
     "FAKE_CLI_EXIT_CODE=$2" \
-    "GUBIA_AGENTS_SH=$BATS_TEST_DIRNAME/../config/agents.sh" \
+    "GUBIA_AGENTS_TOML=$BATS_TEST_DIRNAME/../config/agents.toml" \
     "$GUBIA_BIN" run plan/plan.md "$1"
 
   printf '%s\n' "$output"

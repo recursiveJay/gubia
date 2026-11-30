@@ -5,8 +5,8 @@ Self-contained synthetic repository for the e2e tests:
 subtasks and create `stop.md` next to it, with no human intervention.
 
 It is the versioned version of the temporary repo that the e2e tests of
-tasks 04-06 assemble by hand (`mktemp -d` + `config/agents.sh` + fake CLI):
-the tests copy it to a temporary directory, point `GUBIA_AGENTS_SH` at its
+tasks 04-06 assemble by hand (`mktemp -d` + `config/agents.toml` + fake CLI):
+the tests copy it to a temporary directory, point `GUBIA_AGENTS_TOML` at its
 catalog and launch the engine against its plan — never against the
 `plan/plan.md` of the repo itself, which is being drained by the loop in
 progress.
@@ -18,10 +18,9 @@ progress.
   deterministic subtask.
 - `fake-cli.sh` — fake agent CLI with scripted exit codes (sibling of the
   ones in the e2e suites of tasks 04-06); the contract is in its header.
-- `config/agents.sh` — minimal catalog: the four agent functions that
-  `gubia config validate` requires (`agent_probe` included), the
-  model/fallback arrays of the three levels, and the `agent_probe` that
-  drains the plan pointing at the fake CLI by absolute path.
+- `config/agents.toml` — minimal catalog: the four agents, each one running
+  `./fake-cli.sh` (relative to the repo root, where the engine runs), the
+  models and the three fallback lists.
 
 ## Fake CLI contract
 
@@ -51,9 +50,9 @@ repo="$(mktemp -d)"
 cp -a tests/fixtures/repo-minimal/. "$repo"/
 cd "$repo"
 home="$(mktemp -d)"   # installs skills gubia/judge in whatever layout applies
-GUBIA_AGENTS_SH="$repo/config/agents.sh" HOME="$home" \
+GUBIA_AGENTS_TOML="$repo/config/agents.toml" HOME="$home" \
   "$GUBIA_BIN" config validate           # preflight green
-GUBIA_AGENTS_SH="$repo/config/agents.sh" HOME="$home" \
+GUBIA_AGENTS_TOML="$repo/config/agents.toml" HOME="$home" \
   "$GUBIA_BIN" run plan/plan.md 10       # drains and stops via stop file
 ```
 

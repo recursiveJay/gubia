@@ -5,12 +5,11 @@
 # `gubia`/`judge` skills are installed in the harness of each model in
 # the active fallback list").
 #
-# The BINARY dispatched from `main` is exercised (not the sourced
-# functions): what is proper to `config validate` is the real path the
-# preflight takes, with `state.env` read and the catalog sourced in the
-# scope of `cmd_config_validate`. A temporary `HOME` isolates the test
-# from the developer's real layout and lets the test install/uninstall
-# skills without touching the machine.
+# The BINARY dispatched from `main` is exercised: what is proper to
+# `config validate` is the real path the preflight takes, with the
+# catalog loaded from `agents.toml` and `state.env` read. A temporary
+# `HOME` isolates the test from the developer's real layout and lets the
+# test install/uninstall skills without touching the machine.
 
 load isolation
 
@@ -22,31 +21,7 @@ setup() {
   cd "$repo"
   home="$repo/home"
   mkdir -p "$home" config
-  # Minimal catalog that defines the four agent functions (so that
-  # `config_validate_agent_functions` passes) and a `medium` fallback
-  # list with one model per agent. The argv/env don't matter here:
-  # `config validate` invokes no agent, it only walks the catalog.
-  cat >config/agents.sh <<'AGENTS'
-agent_codex()  { GUBIA_ARGV=(codex); GUBIA_ENV=(); }
-agent_claude() { GUBIA_ARGV=(claude); GUBIA_ENV=(); }
-agent_omp()    { GUBIA_ARGV=(omp); GUBIA_ENV=(); }
-agent_devin()  { GUBIA_ARGV=(devin); GUBIA_ENV=(); }
-
-declare -rA GUBIA_MODELS=(
-  [codex-medium]="codex gpt-5.6-terra"
-  [claude-medium]="claude sonnet"
-  [omp-medium]="omp deepseek-v4-pro:0813"
-  [devin-medium]="devin swe-1.7-lightning"
-  [devin-high]="devin opus"
-  [bogus-medium]="foo bar"
-)
-declare -ra GUBIA_FALLBACK_MEDIUM=(
-  codex-medium
-  claude-medium
-  omp-medium
-  devin-medium
-)
-AGENTS
+  write_catalog
 }
 
 teardown() {
@@ -54,10 +29,51 @@ teardown() {
   rm -rf "$repo"
 }
 
+# Writes the catalog of the tests: four agents (claude/codex/omp/devin)
+# with one model each, a `foo` agent that only the layout test activates,
+# and the three fallback lists. `write_catalog AGENT` leaves out the table
+# of AGENT, so that its models point to an agent the catalog does not
+# define.
+write_catalog() {
+  local skip="${1:-}" a
+  declare -A skills=(
+    [claude]='~/.claude/skills'
+    [codex]='~/.codex/skills'
+    [omp]='~/.omp/agent/skills'
+    [devin]='~/.config/devin/skills'
+    [foo]='~/.foo/skills'
+  )
+  : >config/agents.toml
+  for a in claude codex omp devin foo; do
+    [[ "$a" == "$skip" ]] && continue
+    cat >>config/agents.toml <<AGENT
+[agents.$a]
+argv = ["$a"]
+prompt = "stdin"
+output = "stdout"
+skills_dir = "${skills[$a]}"
+
+AGENT
+  done
+  cat >>config/agents.toml <<'MODELS'
+[models]
+codex-medium  = { agent = "codex",  model = "gpt-5.6-terra" }
+claude-medium = { agent = "claude", model = "sonnet" }
+omp-medium    = { agent = "omp",    model = "deepseek-v4-pro:0813" }
+devin-medium  = { agent = "devin",  model = "swe-1.7-lightning" }
+devin-high    = { agent = "devin",  model = "opus" }
+foo-medium    = { agent = "foo",    model = "bar" }
+
+[fallback]
+low    = ["codex-medium"]
+medium = ["codex-medium", "claude-medium", "omp-medium", "devin-medium"]
+high   = ["devin-high"]
+MODELS
+}
+
 # Installs the two required skills in a given agent's layout.
-# The layouts are the ones `config_harness_skills_dir` resolves in v1
-# (claude/codex/omp/devin); the temporary `HOME` isolates them from the
-# real one.
+# The layouts are the ones of the catalog's skills_dir (claude/codex/omp/
+# devin); the temporary `HOME` isolates them from the real one.
 install_skills() {
   local agent="$1" dir
   case "$agent" in
@@ -65,6 +81,7 @@ install_skills() {
     codex)  dir="$home/.codex/skills" ;;
     omp)    dir="$home/.omp/agent/skills" ;;
     devin)  dir="$home/.config/devin/skills" ;;
+    foo)    dir="$home/.foo/skills" ;;
     *) return 1 ;;
   esac
   mkdir -p "$dir/gubia" "$dir/judge"
@@ -82,82 +99,49 @@ install_all() {
 
 @test "config validate exits 0 when gubia and judge are installed in each harness of the active list" {
   install_all
-  GUBIA_AGENTS_SH="$repo/config/agents.sh" HOME="$home" \
+  GUBIA_AGENTS_TOML="$repo/config/agents.toml" HOME="$home" \
     run "$GUBIA_BIN" config validate
   [ "$status" -eq 0 ]
 }
 
-@test "the fallback uses local config/agents.sh when it exists (without GUBIA_AGENTS_SH)" {
+@test "the fallback uses local config/agents.toml when it exists (without GUBIA_AGENTS_TOML)" {
   install_all
   HOME="$home" run "$GUBIA_BIN" config validate
   [ "$status" -eq 0 ]
 }
 
-@test "the fallback uses ~/.config/gubia/agents.sh when there is no local config/agents.sh" {
+@test "the fallback uses ~/.config/gubia/agents.toml when there is no local config/agents.toml" {
   mkdir -p "$home/.config/gubia"
-  cp config/agents.sh "$home/.config/gubia/agents.sh"
-  rm config/agents.sh
+  cp config/agents.toml "$home/.config/gubia/agents.toml"
+  rm config/agents.toml
   install_all
   HOME="$home" run "$GUBIA_BIN" config validate
   [ "$status" -eq 0 ]
 }
 
-# --- Case 1: agents.sh missing one of the four agent functions ---
+# --- Case 1: a model whose agent is missing from the catalog ---
 
-# Sourceable catalog that defines only three of the four functions: the
-# fourth (`agent_devin`) is missing on purpose. The fallback list does
-# not reference devin, so `config_validate_skills` does not complain
-# about devin's harness and the verdict comes only from the incomplete
-# catalog.
-write_agents_missing_devin() {
-  cat >config/agents.sh <<'AGENTS'
-agent_codex()  { GUBIA_ARGV=(codex); GUBIA_ENV=(); }
-agent_claude() { GUBIA_ARGV=(claude); GUBIA_ENV=(); }
-agent_omp()    { GUBIA_ARGV=(omp); GUBIA_ENV=(); }
-
-declare -rA GUBIA_MODELS=(
-  [codex-medium]="codex gpt-5.6-terra"
-  [claude-medium]="claude sonnet"
-  [omp-medium]="omp deepseek-v4-pro:0813"
-)
-declare -ra GUBIA_FALLBACK_MEDIUM=(
-  codex-medium
-  claude-medium
-  omp-medium
-)
-AGENTS
-}
-
-@test "config validate fails (exit 2) and names the agent function missing from the catalog" {
-  write_agents_missing_devin
-  # Skills installed in the three harnesses that are in the list:
-  # isolates the failure to the incomplete catalog, not to the skills.
+@test "config validate fails (exit 2) and names the agent missing from the catalog" {
+  write_catalog claude
+  # Skills installed in the harnesses that stay in the list: isolates the
+  # failure to the incomplete catalog, not to the skills.
   install_skills codex
-  install_skills claude
   install_skills omp
-  GUBIA_AGENTS_SH="$repo/config/agents.sh" HOME="$home" \
+  install_skills devin
+  GUBIA_AGENTS_TOML="$repo/config/agents.toml" HOME="$home" \
     run "$GUBIA_BIN" config validate
   [ "$status" -eq 2 ]
-  grep -q 'does not define agent_devin (incomplete catalog)' <<<"$output"
+  grep -q 'model claude-medium requires agent claude, but the catalog does not define it' <<<"$output"
 }
 
-@test "config validate fails (exit 2) when each of the four functions is missing, one at a time" {
-  local fn
-  for fn in agent_codex agent_claude agent_omp agent_devin; do
-    # Rebuilds the catalog skipping the iteration's function.
-    : >config/agents.sh
-    local f
-    for f in agent_codex agent_claude agent_omp agent_devin; do
-      [[ "$f" == "$fn" ]] && continue
-      printf '%s() { GUBIA_ARGV=(x); GUBIA_ENV=(); }\n' "$f" >>config/agents.sh
-    done
-    # Empty fallback list: with no models to walk, the skills add no
-    # noise and the verdict is only from the catalog.
-    printf 'declare -ra GUBIA_FALLBACK_MEDIUM=()\n' >>config/agents.sh
-    GUBIA_AGENTS_SH="$repo/config/agents.sh" HOME="$home" \
+@test "config validate fails (exit 2) when each of the four agents is missing, one at a time" {
+  local agent
+  for agent in codex claude omp devin; do
+    write_catalog "$agent"
+    GUBIA_AGENTS_TOML="$repo/config/agents.toml" HOME="$home" \
       run "$GUBIA_BIN" config validate
     [ "$status" -eq 2 ]
-    grep -q "does not define $fn (incomplete catalog)" <<<"$output"
+    grep -q "requires agent $agent, but the catalog does not define it" <<<"$output"
   done
 }
 
@@ -186,7 +170,7 @@ EOF
   # model_index): so the flow reaches `cmd_config_validate` and it is
   # the presence check that reports the missing key.
   sed -i '/^loop_max_logs=/d' .gubia/state.env
-  GUBIA_AGENTS_SH="$repo/config/agents.sh" HOME="$home" \
+  GUBIA_AGENTS_TOML="$repo/config/agents.toml" HOME="$home" \
     run "$GUBIA_BIN" config validate
   [ "$status" -eq 2 ]
   grep -q 'missing keys: loop_max_logs (corrupt file)' <<<"$output"
@@ -199,7 +183,7 @@ EOF
   # (domain `default`): a different value reaches the preflight and is
   # reported as an invalid value, not as a missing key.
   sed -i 's|^fallback_list=.*|fallback_list=bogus|' .gubia/state.env
-  GUBIA_AGENTS_SH="$repo/config/agents.sh" HOME="$home" \
+  GUBIA_AGENTS_TOML="$repo/config/agents.toml" HOME="$home" \
     run "$GUBIA_BIN" config validate
   [ "$status" -eq 2 ]
   grep -q 'invalid value for fallback_list: bogus (expected: default)' <<<"$output"
@@ -212,7 +196,7 @@ EOF
   # before dispatching to `cmd_config_validate`: the observable result
   # is the same — `gubia config validate` ends with exit ≠ 0.
   sed -i 's|^effort_level=.*|effort_level=bogus|' .gubia/state.env
-  GUBIA_AGENTS_SH="$repo/config/agents.sh" HOME="$home" \
+  GUBIA_AGENTS_TOML="$repo/config/agents.toml" HOME="$home" \
     run "$GUBIA_BIN" config validate
   [ "$status" -eq 2 ]
   grep -q 'invalid value for effort_level: bogus (expected: low|medium|high)' <<<"$output"
@@ -221,7 +205,7 @@ EOF
 @test "config validate fails (exit 2) and names the skill and the agent when a skill is missing in a harness" {
   install_all
   rm "$home/.codex/skills/judge/SKILL.md"
-  GUBIA_AGENTS_SH="$repo/config/agents.sh" HOME="$home" \
+  GUBIA_AGENTS_TOML="$repo/config/agents.toml" HOME="$home" \
     run "$GUBIA_BIN" config validate
   [ "$status" -eq 2 ]
   grep -q 'skill judge not installed in the harness for codex' <<<"$output"
@@ -229,20 +213,15 @@ EOF
 }
 
 @test "dedup: two models of the same agent are checked only once" {
-  # `medium` list with two devin entries: devin's harness is checked
+  # `high` list with two devin entries: devin's harness is checked
   # only once even though it appears twice.
-  cat >>config/agents.sh <<'AGENTS'
-declare -ra GUBIA_FALLBACK_HIGH=(
-  devin-medium
-  devin-high
-)
-AGENTS
+  sed -i 's|^high   = .*|high   = ["devin-medium", "devin-high"]|' config/agents.toml
   install_all
   rm "$home/.config/devin/skills/gubia/SKILL.md"
-  GUBIA_AGENTS_SH="$repo/config/agents.sh" HOME="$home" \
+  GUBIA_AGENTS_TOML="$repo/config/agents.toml" HOME="$home" \
     run "$GUBIA_BIN" effort set high
   [ "$status" -eq 0 ]
-  GUBIA_AGENTS_SH="$repo/config/agents.sh" HOME="$home" \
+  GUBIA_AGENTS_TOML="$repo/config/agents.toml" HOME="$home" \
     run "$GUBIA_BIN" config validate
   [ "$status" -eq 2 ]
   # Exactly one complaint line about devin: the dedup prevents the
@@ -250,47 +229,38 @@ AGENTS
   [ "$(grep -c 'harness for devin' <<<"$output")" -eq 1 ]
 }
 
-@test "a model in the list not defined in GUBIA_MODELS is reported and fails" {
-  cat >>config/agents.sh <<'AGENTS'
-declare -ra GUBIA_FALLBACK_LOW=(
-  codex-medium
-  missing-low
-)
-AGENTS
+@test "a model in the list not defined in [models] is reported and fails" {
+  sed -i 's|^low    = .*|low    = ["codex-medium", "missing-low"]|' config/agents.toml
   install_all
-  GUBIA_AGENTS_SH="$repo/config/agents.sh" HOME="$home" \
+  GUBIA_AGENTS_TOML="$repo/config/agents.toml" HOME="$home" \
     run "$GUBIA_BIN" effort set low
   [ "$status" -eq 0 ]
-  GUBIA_AGENTS_SH="$repo/config/agents.sh" HOME="$home" \
+  GUBIA_AGENTS_TOML="$repo/config/agents.toml" HOME="$home" \
     run "$GUBIA_BIN" config validate
   [ "$status" -eq 2 ]
-  grep -q 'model missing-low in the fallback list not defined in GUBIA_MODELS' <<<"$output"
+  grep -q 'model missing-low in fallback.low is not defined in \[models\]' <<<"$output"
 }
 
-@test "an agent with no known skills layout is reported and fails" {
-  cat >>config/agents.sh <<'AGENTS'
-declare -ra GUBIA_FALLBACK_HIGH=(
-  bogus-medium
-)
-AGENTS
+@test "an agent with its own skills_dir is checked like the shipped ones" {
+  # The `foo` agent is in the catalog with `~/.foo/skills`, but no skills
+  # are installed there: the layout of an agent comes from its catalog
+  # entry, so a new agent gets the same check.
+  sed -i 's|^medium = .*|medium = ["foo-medium"]|' config/agents.toml
   install_all
-  GUBIA_AGENTS_SH="$repo/config/agents.sh" HOME="$home" \
-    run "$GUBIA_BIN" effort set high
-  [ "$status" -eq 0 ]
-  GUBIA_AGENTS_SH="$repo/config/agents.sh" HOME="$home" \
+  GUBIA_AGENTS_TOML="$repo/config/agents.toml" HOME="$home" \
     run "$GUBIA_BIN" config validate
   [ "$status" -eq 2 ]
-  grep -q 'agent foo has no known skills layout' <<<"$output"
+  grep -q 'skill gubia not installed in the harness for foo' <<<"$output"
+  grep -q '\.foo/skills/gubia/SKILL.md' <<<"$output"
 }
 
-@test "without a sourceable catalog the fallback list is not walked" {
-  # Catalog with broken syntax: the `source` blows up, the skills check
-  # is skipped (without arrays there is no list) and the verdict comes
-  # from the catalog, not from the skills.
-  printf 'fi\n' >config/broken.sh
-  GUBIA_AGENTS_SH="$repo/config/broken.sh" HOME="$home" \
+@test "without a loadable catalog the fallback list is not walked" {
+  # Catalog with broken syntax: the load fails, the skills check is
+  # skipped and the verdict comes from the catalog, not from the skills.
+  printf '[agents\n' >config/broken.toml
+  GUBIA_AGENTS_TOML="$repo/config/broken.toml" HOME="$home" \
     run "$GUBIA_BIN" config validate
   [ "$status" -eq 2 ]
   ! grep -q 'skill' <<<"$output"
-  grep -q 'cannot be sourced' <<<"$output"
+  grep -q 'agent catalog cannot be loaded' <<<"$output"
 }

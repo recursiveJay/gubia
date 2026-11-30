@@ -51,17 +51,21 @@ printf 'started\n' >>"$AGENT_MARKER"
 sleep 60
 CLI
   chmod +x "$bin/sleep-cli"
-  cat >config/agents.sh <<EOF
-declare -rA GUBIA_MODELS=([claude-test]='claude fake')
-declare -ra GUBIA_FALLBACK_LOW=(claude-test)
-declare -ra GUBIA_FALLBACK_MEDIUM=(claude-test)
-declare -ra GUBIA_FALLBACK_HIGH=(claude-test)
-agent_claude() {
-  GUBIA_PROMPT_MODE='file'
-  GUBIA_OUTPUT_MODE='stdout'
-  GUBIA_ARGV=("$bin/sleep-cli")
-  GUBIA_ENV=("AGENT_MARKER=$repo/agent.marker")
-}
+  cat >config/agents.toml <<EOF
+[agents.claude]
+argv = ["$bin/sleep-cli"]
+env = { AGENT_MARKER = "$repo/agent.marker" }
+prompt = "stdin"
+output = "stdout"
+skills_dir = "$repo/skills"
+
+[models]
+claude-test = { agent = "claude", model = "fake" }
+
+[fallback]
+low    = ["claude-test"]
+medium = ["claude-test"]
+high   = ["claude-test"]
 EOF
 }
 
@@ -122,7 +126,7 @@ EOF
 
 @test "effort set runs without blocking while gubia run holds the plan flock" {
   write_sleeping_agent
-  GUBIA_AGENTS_SH="$repo/config/agents.sh" \
+  GUBIA_AGENTS_TOML="$repo/config/agents.toml" \
     "$GUBIA_BIN" run plan/plan.md 1 >"$repo/run.log" 2>&1 &
   holder_pid=$!
   wait_for_lock
@@ -132,6 +136,12 @@ EOF
   # level change. `timeout` is the part that observes the "without
   # blocking": a `flock` without `-n` would hang here forever and the
   # test would fail with status 124 instead of getting stuck.
+  # The lock is taken before the agent is launched: wait for its marker.
+  local i
+  for ((i = 0; i < 100; i++)); do
+    [[ -f "$repo/agent.marker" ]] && break
+    sleep 0.1
+  done
   [ -f "$repo/agent.marker" ]
   run timeout 10 "$GUBIA_BIN" effort set low
   [ "$status" -eq 0 ]
@@ -153,7 +163,7 @@ EOF
   # the lock is loose. A second `gubia run` does collide, in between
   # two `effort set` calls that do not.
   write_sleeping_agent
-  GUBIA_AGENTS_SH="$repo/config/agents.sh" \
+  GUBIA_AGENTS_TOML="$repo/config/agents.toml" \
     "$GUBIA_BIN" run plan/plan.md 1 >"$repo/run.log" 2>&1 &
   holder_pid=$!
   wait_for_lock
@@ -161,7 +171,7 @@ EOF
   run timeout 10 "$GUBIA_BIN" effort set high
   [ "$status" -eq 0 ]
 
-  GUBIA_AGENTS_SH="$repo/config/agents.sh" \
+  GUBIA_AGENTS_TOML="$repo/config/agents.toml" \
     run timeout 10 "$GUBIA_BIN" run plan/plan.md 1
   [ "$status" -eq 1 ]
   grep -q 'lock busy' <<<"$output"

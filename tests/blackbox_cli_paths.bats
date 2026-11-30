@@ -18,7 +18,7 @@ setup() {
   repo="$scratch/repo"
   bin="$scratch/bin"
   records="$scratch/records"
-  catalog="$BATS_TEST_DIRNAME/../config/agents.sh"
+  catalog="$BATS_TEST_DIRNAME/../config/agents.toml"
   mkdir -p "$repo/plan" "$bin" "$scratch/home"
   cd "$repo" || return
   printf '# Plan\n\n- [ ] [00. task](task/00.md)\n' >plan/plan.md
@@ -44,7 +44,7 @@ engine() {
     "PATH=$bin:/usr/bin:/bin" \
     "HOME=$scratch/home" \
     "FAKE_CLI_RECORD_DIR=$records" \
-    ${catalog:+"GUBIA_AGENTS_SH=$catalog"} \
+    ${catalog:+"GUBIA_AGENTS_TOML=$catalog"} \
     sh -c 'exec "$@" >"$0/stdout" 2>"$0/stderr"' "$scratch" "$GUBIA_BIN" "$@"
 
   cat "$scratch/stderr"
@@ -141,8 +141,8 @@ assert_only_state_created() {
 
 @test "catalog variable naming an absent file: exit 2, with no fallback to the local catalog" {
   mkdir config
-  cp "$catalog" config/agents.sh
-  catalog="$scratch/absent.sh"
+  cp "$catalog" config/agents.toml
+  catalog="$scratch/absent.toml"
 
   engine run plan/plan.md 1
 

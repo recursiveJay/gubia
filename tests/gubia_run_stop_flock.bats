@@ -42,6 +42,28 @@ ticks() {
   grep -c '^tick$' "$repo/agent.marker" 2>/dev/null || printf '0\n'
 }
 
+# Writes the catalog of one fake agent, `claude`, whose argv is the given
+# script of `$bin`; the script gets `AGENT_MARKER` from the catalog `env`.
+write_catalog() {
+  local cli="$1"
+  cat >config/agents.toml <<EOF
+[agents.claude]
+argv = ["$bin/$cli", "{prompt_file}"]
+env = { AGENT_MARKER = "$repo/agent.marker" }
+prompt = "file"
+output = "stdout"
+skills_dir = "~/.claude/skills"
+
+[models]
+claude-test = { agent = "claude", model = "fake" }
+
+[fallback]
+low    = ["claude-test"]
+medium = ["claude-test"]
+high   = ["claude-test"]
+EOF
+}
+
 # Fake agent that signs each start and then sleeps: keeps the iteration
 # (and with it the `flock`) open for the whole test.
 write_sleeping_agent() {
@@ -51,18 +73,7 @@ printf 'tick\n' >>"$AGENT_MARKER"
 sleep 60
 CLI
   chmod +x "$bin/sleep-cli"
-  cat >config/agents.sh <<EOF
-declare -rA GUBIA_MODELS=([claude-test]='claude fake')
-declare -ra GUBIA_FALLBACK_LOW=(claude-test)
-declare -ra GUBIA_FALLBACK_MEDIUM=(claude-test)
-declare -ra GUBIA_FALLBACK_HIGH=(claude-test)
-agent_claude() {
-  GUBIA_PROMPT_MODE='file'
-  GUBIA_OUTPUT_MODE='stdout'
-  GUBIA_ARGV=("$bin/sleep-cli")
-  GUBIA_ENV=("AGENT_MARKER=$repo/agent.marker")
-}
-EOF
+  write_catalog sleep-cli
 }
 
 # Same as the one above, but immediate exit 0: for the stop-file-between-
@@ -75,18 +86,7 @@ printf 'tick\n' >>"$AGENT_MARKER"
 exit 0
 CLI
   chmod +x "$bin/tick-cli"
-  cat >config/agents.sh <<EOF
-declare -rA GUBIA_MODELS=([claude-test]='claude fake')
-declare -ra GUBIA_FALLBACK_LOW=(claude-test)
-declare -ra GUBIA_FALLBACK_MEDIUM=(claude-test)
-declare -ra GUBIA_FALLBACK_HIGH=(claude-test)
-agent_claude() {
-  GUBIA_PROMPT_MODE='file'
-  GUBIA_OUTPUT_MODE='stdout'
-  GUBIA_ARGV=("$bin/tick-cli")
-  GUBIA_ENV=("AGENT_MARKER=$repo/agent.marker")
-}
-EOF
+  write_catalog tick-cli
 }
 
 # Waits for the plan lockfile to exist AND be actually held: existence
@@ -102,14 +102,26 @@ wait_for_lock() {
   return 1
 }
 
+# Waits for the holder's first agent start: the lock is taken before the
+# agent is launched, so a held lock does not yet mean a tick in the marker.
+wait_for_tick() {
+  local i
+  for ((i = 0; i < 100; i++)); do
+    [[ "$(ticks)" -ge 1 ]] && return 0
+    sleep 0.1
+  done
+  return 1
+}
+
 @test "a second gubia run on the same plan collides with the first one's lock" {
   write_sleeping_agent
-  GUBIA_AGENTS_SH="$repo/config/agents.sh" \
+  GUBIA_AGENTS_TOML="$repo/config/agents.toml" \
     "$GUBIA_BIN" run plan/plan.md 5 >"$repo/run.log" 2>&1 &
   holder_pid=$!
   wait_for_lock
+  wait_for_tick
 
-  GUBIA_AGENTS_SH="$repo/config/agents.sh" \
+  GUBIA_AGENTS_TOML="$repo/config/agents.toml" \
     run timeout 10 "$GUBIA_BIN" run plan/plan.md 5
   [ "$status" -eq 1 ]
   grep -q 'lock busy' <<<"$output"
@@ -125,7 +137,7 @@ wait_for_lock() {
 
 @test "after releasing the lock (dead process), a new gubia run can take it" {
   write_sleeping_agent
-  GUBIA_AGENTS_SH="$repo/config/agents.sh" \
+  GUBIA_AGENTS_TOML="$repo/config/agents.toml" \
     "$GUBIA_BIN" run plan/plan.md 5 >"$repo/run.log" 2>&1 &
   holder_pid=$!
   wait_for_lock
@@ -136,7 +148,7 @@ wait_for_lock() {
 
   write_fast_agent
   rm -f "$repo/agent.marker"
-  GUBIA_AGENTS_SH="$repo/config/agents.sh" \
+  GUBIA_AGENTS_TOML="$repo/config/agents.toml" \
     run "$GUBIA_BIN" run plan/plan.md 2
   [ "$status" -eq 0 ]
   [ "$(ticks)" -eq 2 ]
@@ -147,7 +159,7 @@ wait_for_lock() {
   # Large `max_iterations`: if the stop file did not cut it off, the
   # loop would keep turning and the test would notice it by the final
   # count.
-  GUBIA_AGENTS_SH="$repo/config/agents.sh" \
+  GUBIA_AGENTS_TOML="$repo/config/agents.toml" \
     "$GUBIA_BIN" run plan/plan.md 1000 >"$repo/run.log" 2>&1 &
   holder_pid=$!
   wait_for_lock

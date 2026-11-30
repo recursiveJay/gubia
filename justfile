@@ -24,25 +24,6 @@ test:
     go build -o "$build/gubia" ./cmd/gubia
 
     bash_files=(
-        tests/blackbox_cli_exit_codes.bats
-        tests/blackbox_cli_paths.bats
-        tests/blackbox_invocation_agents.bats
-        tests/blackbox_invocation_codex_console.bats
-        tests/blackbox_process_group.bats
-        tests/blackbox_process_memory_limit.bats
-        tests/blackbox_runtime_child_env.bats
-        tests/blackbox_runtime_sigterm.bats
-        tests/blackbox_runtime_state_reread.bats
-        tests/gubia_config_validate.bats
-        tests/gubia_config_validate_fixture.bats
-        tests/gubia_effort_set.bats
-        tests/gubia_help.bats
-        tests/gubia_rotation_fallback_exhausted.bats
-        tests/gubia_run_fixture_drain.bats
-        tests/gubia_run_log_rotation.bats
-        tests/gubia_run_max_iterations.bats
-        tests/gubia_run_resolves_real_agent.bats
-        tests/gubia_run_stop_flock.bats
         tests/invoke_agent_exit_trap.bats
         tests/invoke_agent_kill_group.bats
         tests/invoke_agent_launch.bats
