@@ -6,6 +6,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -30,12 +31,40 @@ medium = ["M0", "M1", "M2"]
 high   = ["M0"]
 `
 
-// rotationRepo is iterationRepo with an agent that notes the model it got and
-// then runs, in the n-th invocation of the test, the n-th shell command of
-// script. It returns the plan path and the file of the notes.
+// guardLists has the lengths of the three real fallback lists
+// (vault/spec/catalog.md): low has 3 models, medium and high have 4. Each model
+// passes its own name to the agent.
+const guardLists = `
+[agents.fake]
+argv = ["agent", "{model}"]
+prompt = "stdin"
+output = "stdout"
+skills_dir = "~/.fake/skills"
+
+[models]
+M0 = { agent = "fake", model = "m0" }
+M1 = { agent = "fake", model = "m1" }
+M2 = { agent = "fake", model = "m2" }
+M3 = { agent = "fake", model = "m3" }
+
+[fallback]
+low    = ["M0", "M1", "M2"]
+medium = ["M0", "M1", "M2", "M3"]
+high   = ["M0", "M1", "M2", "M3"]
+`
+
+// rotationRepo is catalogRepo with rotationLists.
 func rotationRepo(t *testing.T, stateContent string, script []string) (planPath, models string) {
 	t.Helper()
-	planPath, _ = iterationRepo(t, rotationLists, stateContent)
+	return catalogRepo(t, rotationLists, stateContent, script)
+}
+
+// catalogRepo is iterationRepo with an agent that notes the model it got and
+// then runs, in the n-th invocation of the test, the n-th shell command of
+// script. It returns the plan path and the file of the notes.
+func catalogRepo(t *testing.T, catalogContent, stateContent string, script []string) (planPath, models string) {
+	t.Helper()
+	planPath, _ = iterationRepo(t, catalogContent, stateContent)
 
 	dir := t.TempDir()
 	models = filepath.Join(dir, "models")
@@ -422,6 +451,131 @@ func TestRotationStreakReset(t *testing.T) {
 			}
 			if got != c.want {
 				t.Errorf("streak index = %d, want %d", got, c.want)
+			}
+		})
+	}
+}
+
+// The non-abortive cases of `state_guard_model_index` (tests/state_model_index.bats)
+// through the real run: an index inside the active list is used as-is and the
+// state is left alone, and one at the length of the list falls back to 0 with a
+// warning naming that length. The abortive cases (a non-integer or negative
+// model_index) are state.Validate's, TestValidateRanges; an empty list is exit 2,
+// TestFixModelIndexRangeEmptyList, where the listed fix replaces the bash
+// engine's silent reset to 0.
+func TestGuardModelIndex(t *testing.T) {
+	cases := []struct {
+		name     string
+		effort   string
+		index    string
+		wantUsed string
+		wantWarn bool
+	}{
+		{"within the list of 4, the last index is used", "medium", "3", "m3", false},
+		{"index 0 of the list of 3 is used", "low", "0", "m0", false},
+		{"the length of the list of 3 falls back to 0", "low", "3", "m0", true},
+		{"one past the list of 4 falls back to 0", "high", "4", "m0", true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			content := strings.NewReplacer(
+				"effort_level=low", "effort_level="+c.effort,
+				"model_index=0", "model_index="+c.index,
+			).Replace(defaultState())
+			planPath, models := catalogRepo(t, guardLists, content, []string{"exit 0"})
+
+			var stderr bytes.Buffer
+			code := Run(RunRequest{PlanPath: planPath, MaxIterations: "1"}, &stderr)
+
+			if code != 0 {
+				t.Errorf("code = %d, want 0; stderr = %q", code, stderr.String())
+			}
+			if got := strings.Join(strings.Fields(readFile(t, models)), " "); got != c.wantUsed {
+				t.Errorf("invoked models = %q, want %q", got, c.wantUsed)
+			}
+			// The guard never writes the index it falls back to.
+			if got := readFile(t, ".gubia/state.env"); got != content {
+				t.Errorf("state.env = %q, want it untouched %q", got, content)
+			}
+			length := guardLen(c.effort)
+			warning := "gubia: .gubia/state.env: model_index=" + c.index +
+				" out of range of the active list (length " + length + "); falling back to 0\n"
+			if got, want := strings.Contains(stderr.String(), warning), c.wantWarn; got != want {
+				t.Errorf("warning present = %t, want %t; stderr = %q", got, want, stderr.String())
+			}
+		})
+	}
+}
+
+// guardLen is the length of the fallback list of level in guardLists.
+func guardLen(level string) string {
+	if level == "low" {
+		return "3"
+	}
+	return "4"
+}
+
+// The joint reset of `model_index` and the streak sentinel when `effort set`
+// changes the level during a failed iteration, with fallback lists of different
+// lengths (tests/state_effort_switch_reset.bats).
+//
+// The agent writes the level and the index the way `gubia effort set` does and
+// then fails. The next re-read sees the new level, ends the streak (its index
+// belonged to the old list) and uses the new index of 0. The run then exhausts
+// the new list: without the reset the streak's first index of the old list would
+// never come back, and the run would end at max_iterations with exit 0. The
+// sentinel stays in memory: state.env keeps its 6 lines.
+func TestEffortSwitchResetsModelIndexAndStreak(t *testing.T) {
+	set := func(level, index string) string {
+		return "sed -i -e 's/^effort_level=.*/effort_level=" + level + "/' " +
+			"-e 's/^model_index=.*/model_index=" + index + "/' .gubia/state.env; "
+	}
+	const fail = "exit 1"
+	cases := []struct {
+		name       string
+		effort     string
+		index      string
+		script     []string
+		wantModels string
+	}{
+		{
+			// A medium streak opens at 3, the last index of its list of 4. The
+			// new level is low, of 3: the six failures exhaust its list.
+			name: "medium (4) to low (3)", effort: "medium", index: "3",
+			script:     []string{fail, set("low", "0") + fail, fail, fail, fail},
+			wantModels: "m3 m0 m0 m1 m2",
+		},
+		{
+			// A low streak opens at 2. The new level is high, of 4: without the
+			// reset the streak would wrap at index 2 after three failures.
+			name: "low (3) to high (4)", effort: "low", index: "2",
+			script:     []string{fail, set("high", "0") + fail, fail, fail, fail, fail},
+			wantModels: "m2 m0 m0 m1 m2 m3",
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			content := strings.NewReplacer(
+				"effort_level=low", "effort_level="+c.effort,
+				"model_index=0", "model_index="+c.index,
+			).Replace(defaultState())
+			planPath, models := catalogRepo(t, guardLists, content, c.script)
+
+			var stderr bytes.Buffer
+			code := Run(RunRequest{PlanPath: planPath, MaxIterations: strconv.Itoa(len(c.script) + 2)}, &stderr)
+
+			if code != 3 {
+				t.Errorf("code = %d, want 3 (the new list is exhausted); stderr = %q", code, stderr.String())
+			}
+			if got := strings.Join(strings.Fields(readFile(t, models)), " "); got != c.wantModels {
+				t.Errorf("invoked models = %q, want %q", got, c.wantModels)
+			}
+			stateEnv := readFile(t, ".gubia/state.env")
+			if lines := strings.Count(strings.TrimSuffix(stateEnv, "\n"), "\n") + 1; lines != 6 {
+				t.Errorf("state.env has %d lines, want the 6 keys: %q", lines, stateEnv)
+			}
+			if strings.Contains(stateEnv, "streak") {
+				t.Errorf("state.env contains the streak sentinel: %q", stateEnv)
 			}
 		})
 	}

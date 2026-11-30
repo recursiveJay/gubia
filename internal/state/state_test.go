@@ -1,23 +1,23 @@
 // Cases of tests/state_*.bats and tests/run_reload_state.bats that exercise
 // the `run` loop's in-memory state (the streak sentinel, the model_index
 // range guard against an active list, and `effort set`'s combined reset of
-// both) rather than this package's file read/validate/write. They belong to
-// task 06/07/08 (run loop and CLI), not here:
-//   - tests/state_model_index.bats: all of `state_guard_model_index`'s
-//     non-abortive cases ("out of range ... returns to 0", "within range is
-//     preserved", "the out-of-range warning goes to stderr", "empty list
-//     (length 0) also resets"); its two abortive validation cases
+// both) rather than this package's file read/validate/write. They live with
+// the code they cover:
+//   - tests/state_model_index.bats: its two abortive validation cases
 //     ("non-integer model_index", "negative model_index") ARE covered here,
-//     by TestValidateRanges.
+//     by TestValidateRanges; the non-abortive cases of
+//     `state_guard_model_index` are TestGuardModelIndex (internal/engine).
 //   - tests/state_validate.bats: "out-of-range model_index guard of the
-//     active list does not abort: resets to 0" (same `state_guard_model_index`
-//     as above); its other three cases ARE covered here, by
+//     active list does not abort: resets to 0" is TestGuardModelIndex; its
+//     other three cases ARE covered here, by
 //     TestValidateAcceptsDefaults/TestValidateRanges.
-//   - tests/state_streak_reset.bats: all 6 cases (the streak sentinel is
-//     `run` process memory, not a state.env key).
-//   - tests/state_effort_switch_reset.bats: all 3 cases (`cmd_effort_set` is
-//     a CLI command; they combine it with the streak sentinel and
-//     `state_guard_model_index`).
+//   - tests/state_streak_reset.bats: all 6 cases are TestRotationStreakReset
+//     (internal/engine).
+//   - tests/state_effort_switch_reset.bats: the two level-change cases are
+//     TestEffortSwitchResetsModelIndexAndStreak (internal/engine) and the
+//     no-change control is TestRotationStreakReset's "the same level keeps
+//     it"; `cmd_effort_set`'s own write of the level and of model_index=0 is
+//     TestEffortSetWritesLevelAndModelIndex (cmd/gubia).
 //   - tests/run_reload_state.bats: all 4 cases (`run_reload_state` is the
 //     run loop's per-iteration re-read, combining Read/Validate with the
 //     streak sentinel and, in the last case, agent invocation).
@@ -201,6 +201,35 @@ func TestReadAllowlist(t *testing.T) {
 				t.Errorf("Read() = %+v, want %+v", got, tc.want)
 			}
 		})
+	}
+}
+
+// TestReadNeverExecutesValues covers tests/state_read_no_exec.bats: a command
+// substitution that would remove a file stays literal, and the file survives.
+func TestReadNeverExecutesValues(t *testing.T) {
+	testenv.Clear(t)
+	t.Setenv("HOME", t.TempDir())
+	sentinel := filepath.Join(t.TempDir(), "sentinel")
+	if err := os.WriteFile(sentinel, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	value := "$(rm -f " + sentinel + ")"
+	path := filepath.Join(t.TempDir(), "state.env")
+	content := strings.Replace(Defaults(), "fallback_list=default", "fallback_list="+value, 1)
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := Read(path)
+	if err != nil {
+		t.Fatalf("Read: %v", err)
+	}
+
+	if got.FallbackList != value {
+		t.Errorf("FallbackList = %q, want %q", got.FallbackList, value)
+	}
+	if _, err := os.Stat(sentinel); err != nil {
+		t.Errorf("the sentinel did not survive: %v", err)
 	}
 }
 

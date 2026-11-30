@@ -6,8 +6,8 @@
 #
 # Here the BINARY is exercised, not the sourced functions: the
 # internal coherence of the level change is already covered by
-# tests/state_effort_switch_reset.bats calling `cmd_effort_set`
-# directly. What is missing, and is the point of this file, is the
+# TestEffortSwitchResetsModelIndexAndStreak (internal/engine).
+# What is missing, and is the point of this file, is the
 # real path by which the agent arrives — a new `gubia` process,
 # dispatched from `main`, launched from INSIDE an iteration
 # while the engine holds the plan's `flock`.

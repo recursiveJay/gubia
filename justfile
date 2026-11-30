@@ -39,12 +39,6 @@ test:
         tests/run_reload_state.bats
         tests/run_resolve_agent.bats
         tests/run_resolve_plan.bats
-        tests/state_effort_switch_reset.bats
-        tests/state_model_index.bats
-        tests/state_read_no_exec.bats
-        tests/state_roundtrip.bats
-        tests/state_streak_reset.bats
-        tests/state_validate.bats
     )
     go_files=()
     for file in tests/*.bats; do
