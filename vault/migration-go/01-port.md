@@ -66,8 +66,9 @@ send it):
 
 ## After the merge (by hand)
 
-1. `cp --remove-destination ~/.local/bin/gubia ~/.local/bin/gubia-sh`
+1. Done 2026-12-01: `git show bash-final:gubia > ~/.local/bin/gubia-sh && chmod +x ~/.local/bin/gubia-sh`
    (fallback until phase 2 is closed; keep `~/.config/gubia/agents.sh`).
+   Do not copy `~/.local/bin/gubia` over it: after the cutover it is the Go binary.
 2. Convert `~/.config/gubia/agents.sh` to `~/.config/gubia/agents.toml`.
 3. `just install-config`, then `gubia config validate`.
 
