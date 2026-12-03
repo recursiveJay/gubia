@@ -53,7 +53,28 @@ marking.
 ## Done when
 
 - The differential harness showed parity; the only differences are the listed
-  fixes, each with a test.
+  fixes (each with a test) and the accepted exceptions in
+  [ref/parity.md](ref/parity.md).
+- Every fix in `ref/parity.md` is done, each with a test:
+  - `model_index` out of range (including a value over 64 bits) uses 0 with a
+    stderr warning, without writing it to `state.env`;
+  - `effort set` followed by exit != 0 does not rotate and does not touch the
+    streak when the on-disk level or index differs;
+  - a failure to read the plan, write the prompt or build argv is exit 2, after
+    the stop check, without launching the agent;
+  - `effort set` writes `$GUBIA_ROOT/.gubia/state.env` (or the current
+    directory when `GUBIA_ROOT` is unset);
+  - the child does not inherit the lock;
+  - non-numeric or zero `loop_max_logs` is exit 2;
+  - `state.Validate` rejects an empty or non-`default` `fallback_list` with
+    exit 2;
+  - any of the six state keys missing on reload is exit 2;
+  - the agent starts with the default SIGINT and SIGQUIT.
+- The bash behaviours that the 2026-12-01 audit found lost in Go are restored,
+  each with a test, as `ref/parity.md` lists them under "Keep": `state.Ensure`
+  accepts `..` after a symlink in the state path; `.out`/`.err` are opened
+  write-only; unwritable stderr exits 1 and frees the lock.
+- The accepted exceptions in `ref/parity.md` need no tests.
 - `just test` and lint pass.
 - Bash engine, `config/agents.sh` and harness are gone.
 
@@ -79,36 +100,7 @@ send it):
   leave it.
 - `config validate` from a subdirectory still uses the state of the current
   directory. Parity: leave it.
-- An exported `CDPATH` can change how the bash engine resolves a relative plan
-  directory (a match under `CDPATH` ends in exit 2). `internal/plan` ignores
-  `CDPATH`; this difference is not among the fixes in `ref/parity.md`.
-- A catalog with invalid content fails in the bash engine at `source`, after the
-  lock; the Go engine loads `agents.toml` before the lock, so that error creates
-  no lock file and wins over a busy lock. Exit 2 in both. This difference is not
-  among the fixes in `ref/parity.md`.
-- The bash engine rewrites an exported `IFS`, `OPTIND`, `SHELLOPTS` or
-  `BASHOPTS` before the agent gets it, and warns on stderr for an inherited
-  `SHLVL` of 999 or more. The Go engine passes those four through and does not
-  warn; it does rewrite `SHLVL`, `PWD`, `OLDPWD` and `_` as bash does. This
-  difference is not among the fixes in `ref/parity.md`.
-- Where the shell or one of its tools reports a failure itself, bash prints that
-  diagnostic: `cd` for a plan directory that cannot be entered, `printf` for a
-  `max_iterations` that does not fit in 64 bits, a redirection for a
-  `state.env` that is missing or unreadable, `grep` for one at the rotation,
-  `sed` for a directory of `state.env` that takes no new file, `((` for a
-  `loop_max_logs` that bash reads as an invalid octal number (`08`; the Go
-  engine reads it as decimal and keeps 8 logs), a redirection for a lock file or
-  a stop file that cannot be written, `mkdir` for a log directory that cannot be
-  created, `cat` for a console file that cannot be read, and the report of a job for an agent that a signal kills, also one that
-  the engine kills with SIGKILL, which bash does not always print. The Go engine
-  ends with the same exit code and prints only the engine message, or its own
-  wording. This difference is not among the fixes in `ref/parity.md`.
-- A `model_index` that does not fit in 64 bits wraps around in the bash engine,
-  so it can name a model of the list (`18446744073709551617` names the second
-  one). The Go engine takes it as out of range and uses 0, with the warning.
-- An engine started with a signal other than SIGHUP and SIGINT ignored, such as
-  SIGTERM, dies by that signal in Go, which cannot know that it was ignored, and
-  the agent gets its default; the bash engine and its agent keep ignoring it.
-  Between two iterations, the Go engine also takes the signals other than HUP,
-  INT and TERM as its runtime does, and never ends on SIGPROF. This difference is
-  not among the fixes in `ref/parity.md`.
+
+The six differences settled in the grilling of 2026-12-03 are no longer open.
+Each one is an accepted exception in the "Accepted exceptions" table of
+[ref/parity.md](ref/parity.md).

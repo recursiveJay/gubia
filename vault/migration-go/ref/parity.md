@@ -69,6 +69,10 @@ Consequences of listed fixes, also accepted:
 - Contract header verbatim (pinned by
   `TestPromptHeaderIsTheFixedContractText`, `internal/plan/prompt_test.go`).
 - No per-iteration timeout.
+- Restored after the 2026-12-01 audit, each with a test: `state.Ensure` accepts
+  `..` after a symlink in the state path (`gubia:78`); `.out`/`.err` are opened
+  write-only (`gubia:1441`); a stderr that cannot be written exits 1 and frees
+  the lock (`gubia:1054`; `TestRunSetupStderrNotWritable`).
 
 ## Fix (each one listed as a difference, with a test)
 
