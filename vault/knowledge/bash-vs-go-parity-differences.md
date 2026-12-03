@@ -97,7 +97,12 @@ a digits-only check:
   (`ReplaceError`). The exit code table of `ref/parity.md` does not list 4.
 - Do not `filepath.Join` or `filepath.Dir` a path that the user gives when bash
   concatenates it: after a symbolic link, a textual `..` names another file
-  (`internal/catalog/validate.go`, `replaceFile` in `internal/state/state.go`).
+  (`internal/catalog/validate.go`, `replaceFile` in `internal/state/state.go`,
+  and `Ensure` in `internal/state/state.go`, which takes everything up to the
+  last `/` with `strings.LastIndexByte`). A regression test for this must use a
+  symlink whose target is nested (e.g. `l -> deep/sub`): a depth-1 target makes
+  `l/..` resolve identically whether the dir is split textually or with
+  `filepath.Dir`, so the test would pass on the broken code too.
 - An agent that cannot be executed still leaves its `.out` and `.err`, and ends
   with 126 or 127 in the message (`execError`, `internal/engine/launch.go`).
 
