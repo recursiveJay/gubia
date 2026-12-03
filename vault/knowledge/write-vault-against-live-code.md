@@ -1,6 +1,6 @@
 ---
 name: write-vault-against-live-code
-description: "When writing vault/ documentation that describes live code, write against the source citing exact paths+lines, never copy an older spec; when the doc is a reference layer (summary, not a copy), the [judge] compares length against the source; a plan's file:line inventory, grep-based criteria and pinned match counts are claims about the repo at drafting time — re-verify and scope them at execution time; fan-out subtasks are split into single-iteration chunks; a [commit] subtask stages what the working tree actually carries, never `git add -A`; an accent-character class needs a UTF-8 locale."
+description: "When writing vault/ documentation that describes live code, write against the source citing exact paths+lines, never copy an older spec; when the doc is a reference layer (summary, not a copy), the [judge] compares length against the source; a reference layer must reproduce the record's categories (Fix vs Keep vs accepted-exception), not flatten items into one list; a plan's file:line inventory, grep-based criteria and pinned match counts are claims about the repo at drafting time — re-verify and scope them at execution time; fan-out subtasks are split into single-iteration chunks; a [commit] subtask stages what the working tree actually carries, never `git add -A`; an accent-character class needs a UTF-8 locale."
 type: methodology
 ---
 
@@ -29,6 +29,22 @@ review: compare the size of each destination file against its source (`find`
 + line or byte count). In the task that created `vault/skills/` the 8
 reference files came out at 20%–40% of their source's length. Requiring the
 threshold avoids accepting a "summary" that reproduces nearly everything.
+
+## A reference layer must reproduce the record's categories, not just its items
+
+A "Done when" (or any summary layer) required to "agree with the listed fixes
+plus accepted exceptions" must mirror the record's own categorization — `Fix`
+vs `Keep`/restored-behaviour vs accepted-exception — not flatten every item
+into one list. A flat list that covers all items can still fail the
+`[judge]`: task 10's "Done when" named "unwritable stderr exits 1 and frees
+the lock" among the fixes, but that behaviour lives in the
+restored-behaviours/"Keep" section of `ref/parity.md`, not its nine-row `Fix`
+table, so the judge rejected it once. The fix separated the three restored
+behaviours (the `state.Ensure` symlink, write-only `.out`/`.err`, and
+unwritable-stderr exit 1) into their own bullet pointing at the "Keep" entry
+(commit `a7da84a`). The symmetric case — a list that must leave items *out* —
+points the removed items at the record's table rather than dropping them
+silently.
 
 ## A "no live references remain" grep must exclude the destination and files pending deletion
 
