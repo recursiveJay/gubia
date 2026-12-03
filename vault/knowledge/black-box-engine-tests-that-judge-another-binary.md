@@ -35,6 +35,15 @@ the Go engine; the bash script does not read those catalogs.
   (`tests/blackbox_invocation_agents.bats`, `launch_codex`).
 - Name the files of one group with a common prefix
   (`tests/blackbox_<group>_*.bats`), so that a `[judge]` can run exactly them.
+- Bound the run with an explicit iteration ceiling. A test whose plan never
+  terminates on its own — a guard under test, a plan that does not drain —
+  must pass `max_iterations` to `gubia run`
+  (`run "$GUBIA_BIN" run plan/plan.md 1`), so a broken guard spins at most
+  once instead of the default 500 turns and never reaches the real agent CLIs
+  (claude, codex, devin, omp) on the ambient `PATH`. Evidence:
+  `tests/run_end_to_end.bats`, the
+  `a plan outside the root dies before invoking the agent` case, which pairs
+  the ceiling with a `PATH="/usr/bin:/bin"` trim.
 
 ## Proving that it discriminates
 
