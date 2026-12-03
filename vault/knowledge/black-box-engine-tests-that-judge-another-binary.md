@@ -104,6 +104,16 @@ reset (writes `0`) and the keep (leaves `1`) diverged. When a seed equals the
 value the branch-under-test would itself write, the test cannot discriminate:
 seed a value outside it.
 
+An ordering (one step firing before another) is the same kind of pin. To assert
+that a check runs *before* a later step, seed the later step so that it fails if
+it is reached, and assert on the step's absence rather than only the exit code.
+`TestIterationStopFilePrecedesReread` (`internal/engine/run_test.go`) writes a
+`state.env` that the re-read rejects and also drops `stop.md`; a correct engine
+exits 0 with the stop message and never runs the agent, while a re-read-first
+engine aborts (exit 2, `missing key: fallback_list`). Prove it discriminates by
+moving the check after the step in a temporary copy and seeing the seeded failure
+surface, exactly as for the gate rule above.
+
 ### A negated assertion that cannot fail
 
 In bats, a command that starts with `!` fails a test only when it is the last
