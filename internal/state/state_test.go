@@ -118,6 +118,54 @@ func TestEnsureNeverTouchesExistingFile(t *testing.T) {
 	}
 }
 
+// TestParityEnsureSymlinkDotDot covers the parity fix: bash's state_ensure
+// concatenates the path textually (`dirname --`), it does not resolve a ".."
+// before the symlink is followed. With a symlink whose target is nested, the
+// kernel and the text disagree on where "link/.." lands; filepath.Dir would
+// mkdir the textual directory (a stray one) and then fail to write, because
+// the kernel resolves the symlink first.
+func TestParityEnsureSymlinkDotDot(t *testing.T) {
+	testenv.Clear(t)
+	dir := t.TempDir()
+	// A nested target: "l" -> "deep/sub", so "l/.." is "deep", not dir.
+	if err := os.MkdirAll(filepath.Join(dir, "deep", "sub"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("deep/sub", filepath.Join(dir, "l")); err != nil {
+		t.Fatal(err)
+	}
+	// "l/../new/state.env" names deep/new/state.env: the kernel follows the
+	// symlink, steps up once to "deep", then descends into "new". Joined with
+	// "+", not filepath.Join, which would clean the "l/.." away before the
+	// symlink is ever followed.
+	path := dir + "/l/../new/state.env"
+
+	if err := Ensure(path); err != nil {
+		t.Fatalf("Ensure: %v", err)
+	}
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("ReadFile %s: %v", path, err)
+	}
+	if string(got) != Defaults() {
+		t.Errorf("content = %q, want %q", got, Defaults())
+	}
+	// The file lands where the kernel resolves the path, with mode 0600 under
+	// the lax umask.
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := info.Mode().Perm(); got != 0o600 {
+		t.Errorf("mode = %04o, want 0600", got)
+	}
+	// No stray file: filepath.Dir would have created dir/new and left it
+	// behind; the textual directory must not exist at the root.
+	if _, err := os.Stat(filepath.Join(dir, "new")); !os.IsNotExist(err) {
+		t.Errorf("stray %s/new exists (or stat failed: %v), want absent", dir, err)
+	}
+}
+
 func TestReadAllowlist(t *testing.T) {
 	testenv.Clear(t)
 	cases := []struct {

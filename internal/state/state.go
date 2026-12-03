@@ -8,7 +8,6 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -59,8 +58,15 @@ func Ensure(path string) error {
 	} else if !os.IsNotExist(err) {
 		return fmt.Errorf("cannot stat %s: %w", path, err)
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return fmt.Errorf("cannot create %s: %w", filepath.Dir(path), err)
+	// Not filepath.Dir: it would resolve a ".." by its text, which is wrong
+	// after a symbolic link. bash's `dirname --` keeps the text, so the
+	// directory is everything up to the last '/'.
+	dir := "."
+	if slash := strings.LastIndexByte(path, '/'); slash >= 0 {
+		dir = path[:slash+1]
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return fmt.Errorf("cannot create %s: %w", dir, err)
 	}
 	if err := os.WriteFile(path, []byte(Defaults()), 0o600); err != nil {
 		return fmt.Errorf("cannot write %s: %w", path, err)
