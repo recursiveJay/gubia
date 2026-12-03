@@ -98,7 +98,12 @@ func setupRun(request RunRequest, warnings io.Writer) (*runSetup, error) {
 	if err != nil {
 		return nil, &SetupError{Code: 1, err: err}
 	}
-	systemdRun := DetectSystemdRun(request.MemoryMax, warnings)
+	systemdRun, err := DetectSystemdRun(request.MemoryMax, warnings)
+	if err != nil {
+		// The error of the release would hide the cause.
+		_ = lock.Release()
+		return nil, &SetupError{Code: 1, err: fmt.Errorf("gubia: run: cannot write the warning: %w", err)}
+	}
 	logsDir := p.Root + "/.gubia/logs"
 	if err := os.MkdirAll(logsDir, 0o700); err != nil {
 		// The error of the release would hide the cause.

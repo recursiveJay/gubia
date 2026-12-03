@@ -17,13 +17,16 @@ const systemdRun = "systemd-run"
 // It looks for the command only, as `command -v` in the bash engine: a file that
 // cannot be executed counts too. A `systemd-run` that cannot work, as that one or
 // in a session without systemd, shows in the exit code of the launch.
-func DetectSystemdRun(memoryMax string, warnings io.Writer) bool {
+//
+// The write error of the warning is returned, not ignored: a stderr that cannot
+// be written ends the run, as the failing redirection of the bash engine does.
+func DetectSystemdRun(memoryMax string, warnings io.Writer) (bool, error) {
 	if !inPath(systemdRun) {
-		fmt.Fprintf(warnings, "gubia: run: systemd-run not available in PATH: "+
+		_, err := fmt.Fprintf(warnings, "gubia: run: systemd-run not available in PATH: "+
 			"the iteration will run without a memory limit (memory_max=%s ignored)\n", memoryMax)
-		return false
+		return false, err
 	}
-	return true
+	return true, nil
 }
 
 // inPath reports whether a directory of the PATH of the engine holds a file name

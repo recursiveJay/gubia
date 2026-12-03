@@ -34,7 +34,7 @@ func TestMemoryLimitNotExecutable(t *testing.T) {
 	var warnings bytes.Buffer
 	t.Run("detection", func(t *testing.T) {
 		t.Setenv("PATH", f.bin)
-		f.launch.SystemdRun = DetectSystemdRun(f.launch.MemoryMax, &warnings)
+		f.launch.SystemdRun, _ = DetectSystemdRun(f.launch.MemoryMax, &warnings)
 	})
 	if !f.launch.SystemdRun || warnings.Len() != 0 {
 		t.Fatalf("detected = %t, warnings = %q", f.launch.SystemdRun, &warnings)
@@ -139,7 +139,7 @@ func TestMemoryLimit(t *testing.T) {
 					// A PATH with no `systemd-run` at all.
 					t.Setenv("PATH", f.bin)
 				}
-				f.launch.SystemdRun = DetectSystemdRun(tc.memoryMax, &warnings)
+				f.launch.SystemdRun, _ = DetectSystemdRun(tc.memoryMax, &warnings)
 			})
 			if f.launch.SystemdRun != tc.present {
 				t.Errorf("detected = %t, want %t", f.launch.SystemdRun, tc.present)

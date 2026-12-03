@@ -230,6 +230,42 @@ func TestRunSetupLockAndLogs(t *testing.T) {
 	})
 }
 
+// failWriter is a stderr that fails every write, as a closed fd or a full
+// device does for the bash engine's redirection.
+type failWriter struct{}
+
+func (failWriter) Write([]byte) (int, error) { return 0, fmt.Errorf("write failed") }
+
+// A stderr that cannot be written ends the setup with exit 1 and releases the
+// lock, instead of ignoring the warning's write error.
+func TestRunSetupStderrNotWritable(t *testing.T) {
+	planPath := setupRepo(t)
+
+	var warnings failWriter
+	setup, err := setupRun(RunRequest{PlanPath: planPath}, warnings)
+	if setup != nil {
+		t.Fatal("setupRun() returned a setup when stderr could not be written")
+	}
+	se, ok := err.(*SetupError)
+	if !ok {
+		t.Fatalf("setupRun() error type = %T, want *SetupError", err)
+	}
+	if se.Code != 1 {
+		t.Errorf("code = %d, want 1", se.Code)
+	}
+
+	resolved, err := plan.Resolve(planPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The lock that this setup took is released: a later one can take it.
+	lock, err := AcquireLock(resolved)
+	if err != nil {
+		t.Fatalf("the failed setup kept the lock: %v", err)
+	}
+	_ = lock.Release()
+}
+
 // runSetupEngine is the subprocess body of TestRunSetupSurvivesQuit: it runs
 // setupRun on planPath, marks "started", waits for "wait" and then marks
 // "returned", like runEngine.
