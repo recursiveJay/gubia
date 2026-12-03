@@ -21,7 +21,7 @@ func stateWith(level, index string) string {
 func TestEffortSetWritesLevelAndModelIndex(t *testing.T) {
 	content := func(level, index string) string {
 		return "# note\neffort_level=" + level + "\nloop_max_logs=7\nmodel_index=" + index +
-			"\nfallback_list=other\njunk\nthinking=false\nmemory_max="
+			"\nfallback_list=default\njunk\nthinking=false\nmemory_max="
 	}
 	for _, level := range []string{"low", "medium", "high"} {
 		t.Run(level, func(t *testing.T) {

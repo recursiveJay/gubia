@@ -116,8 +116,8 @@ assert_env_lacks() {
 @test "state written by the agent: the next invocation gets its model, effort and state keys" {
   state low default 1 true '' 20 >.gubia/state.env
   # The first agent changes all six keys, the second one only the model index.
-  state high other 0 false 1536M 7 >"$steps/1"
-  state high other 1 false 1536M 7 >"$steps/2"
+  state high default 0 false 1536M 7 >"$steps/1"
+  state high default 1 false 1536M 7 >"$steps/2"
 
   engine 3 0
 
@@ -129,13 +129,13 @@ assert_env_lacks() {
   assert_state_env 1 low default 1 true '' 20
 
   assert_argv 2 --permission-mode bypassPermissions --model opus --effort high -p
-  assert_state_env 2 high other 0 false 1536M 7
+  assert_state_env 2 high default 0 false 1536M 7
   assert_env_has 2 CLAUDE_CODE_EFFORT_LEVEL=high
   assert_env_has 2 CLAUDE_CODE_DISABLE_THINKING=1
 
   assert_argv 3 --approval-mode=yolo --no-session --model ollama-cloud/glm-5.3 \
     --thinking high --thinking off -p "@$repo/.gubia/logs/3.prompt"
-  assert_state_env 3 high other 1 false 1536M 7
+  assert_state_env 3 high default 1 false 1536M 7
   # What the catalog added for the previous agent does not stay in the engine.
   assert_env_lacks 3 CLAUDE_CODE_EFFORT_LEVEL
   assert_env_lacks 3 CLAUDE_CODE_DISABLE_THINKING

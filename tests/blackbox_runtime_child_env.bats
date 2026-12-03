@@ -118,13 +118,13 @@ assert_own_session_and_group() {
 }
 
 @test "agent with the prompt in a file: engine environment, umask, own session and empty stdin" {
-  state high custom 1 false '' 7 >.gubia/state.env
+  state high default 1 false '' 7 >.gubia/state.env
 
   # An absolute plan path that goes through the symlink.
   engine omp "$link/plan/plan.md"
 
   [ ! -e "$scratch/wrapped" ]
-  assert_engine_env high custom 1 false '' 7
+  assert_engine_env high default 1 false '' 7
   assert_umask_077
   assert_own_session_and_group
   [ -f "$record/stdin" ]
@@ -132,13 +132,13 @@ assert_own_session_and_group() {
 }
 
 @test "agent with the prompt on stdin, under the memory limit: engine environment, umask, own session and only the prompt on stdin" {
-  state high custom 0 false 1536M 7 >.gubia/state.env
+  state high default 0 false 1536M 7 >.gubia/state.env
 
   # A relative plan path that is not in its shortest form.
   engine claude ./plan/../plan/plan.md
 
   [ -f "$scratch/wrapped" ]
-  assert_engine_env high custom 0 false 1536M 7
+  assert_engine_env high default 0 false 1536M 7
   assert_umask_077
   assert_own_session_and_group
   [ -s "$record/stdin" ]
