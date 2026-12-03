@@ -184,9 +184,16 @@ HDR
 @test "a plan outside the root dies before invoking the agent" {
   local fuera="${BATS_TEST_TMPDIR}/plan-fuera.md"
   cp plan/plan.md "$fuera"
+  # `max_iterations=1` and a trimmed `PATH`: with the outside-root guard
+  # broken the engine would otherwise spin the default 500 turns, and a real
+  # agent CLI from the ambient `PATH` (claude, omp, devin, codex in
+  # ~/.local/bin) would be resolved and launched. The trim leaves only the
+  # system directories, so a broken guard fails fast instead of invoking an
+  # agent.
+  PATH="/usr/bin:/bin" \
   GUBIA_AGENTS_TOML="${BATS_TEST_DIRNAME}/../config/agents.toml" \
   GUBIA_PROBE_DUMP="${repo}/dump.txt" \
-    run "$GUBIA_BIN" run "$fuera"
+    run "$GUBIA_BIN" run "$fuera" 1
   [ "$status" -ne 0 ]
   [ ! -e "${repo}/dump.txt" ]
 }
