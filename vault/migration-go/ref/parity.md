@@ -3,6 +3,38 @@
 Line numbers refer to the bash script `gubia`. Read the code: this is a list of
 what is easy to lose, not a full description.
 
+## Accepted exceptions
+
+| Difference | Decision |
+|---|---|
+| Exported `CDPATH` | Accept as an exception |
+| Invalid catalog loaded before the lock | Accept as an exception |
+| Exported `IFS`, `OPTIND`, `SHELLOPTS`, `BASHOPTS`, `PS1`, `model`, `effort`, `rc`, `plan`; no `SHLVL` warning | Accept as an exception |
+| Diagnostics of the shell and its tools | Accept the wording as an exception |
+| `model_index` that does not fit in 64 bits | Accept, as part of the listed fix for an out-of-range `model_index` |
+| Signals ignored at the start, and signals between two iterations | Accept as an exception |
+| `.out`/`.err` cannot be opened (`gubia:1439`, `launch.go:104`) | Accept as an exception: bash rotates, Go exits 2 |
+| NUL byte in a known `state.env` key (`gubia:138`, `state.go:112`) | Accept as an exception: bash ignores it, Go exits 2 |
+| Broken interpreter first on `PATH`, with or without memory limit (`gubia:1439`, `launch.go:279`) | Accept as an exception: bash uses the next one, Go exits 2 |
+| `PATH` unset | Accept as an exception: bash uses the default `PATH`, Go exits 2 |
+| Unreadable catalog (`gubia:1711`, `setup.go:93`) | Accept as an exception: bash exits 1 with the lock created, Go exits 2 with no lock |
+| `HOME` unset (`gubia:51`, `catalog.go:71`) | Accept as an exception: bash aborts when it uses `$HOME`, Go works or exits 2 |
+| Second signal during shutdown; signals such as `SIGPWR`, `SIGSTKFLT`, `SIGIO`, `RT40` | Accept as an exception: bash leaves the agent alive or orphaned, Go cleans up (`RT40` keeps going) |
+| Plan directory named `-` (reproduced) | Accept as an exception: bash `cd -- -` goes to `$OLDPWD` (exit 2 if unset), Go uses `./-` |
+| Special mode bits on `state.env` (reproduced; `state.go:321`) | Accept as an exception: bash `sed -i` keeps setgid and sticky, Go leaves the file at 600 |
+| Exit 4 of `state.Write` (reproduced) | Accept as an exception: both exit 4 (bash `sed` under `set -e`); Go has other text; added to the exit code table |
+
+Consequences of listed fixes, also accepted:
+
+- An agent that alternates the level with `effort set` and always fails never
+  exhausts the list in Go: it runs to the iteration limit (reproduced, 20/20).
+  bash exits only when the index leaves the new list. Variant: `effort set` to
+  the same level from index 1, then a failure, alternates m0/m1 and never tries
+  m2; bash exhausts in 3. Both are accepted until the review of the model
+  rotation.
+- `effort set` exits 2 (bash 0) when `memory_max` is missing or
+  `loop_max_logs=0`.
+
 ## Exit codes
 
 | Code | Cause |
@@ -11,6 +43,7 @@ what is easy to lose, not a full description.
 | 1 | Lock busy |
 | 2 | Invalid state; plan missing, unresolvable or outside root; bad arguments; catalog missing or invalid; agent 126/127; `config validate` failure |
 | 3 | Fallback list exhausted; the engine writes `stop.md` |
+| 4 | `state.Write` fails to replace the file (`ReplaceError`) |
 | 130 / signal | SIGINT kills the agent group and re-raises; SIGTERM ends by signal (143) |
 
 ## Keep
@@ -41,7 +74,7 @@ what is easy to lose, not a full description.
 
 | Bash behaviour | Expected |
 |---|---|
-| `model_index` out of range crashes with exit 1 (guard at `gubia:224` is never called) | Use 0 with a stderr warning, as `vault/spec/engine.md` says, without writing it to `state.env`. An empty active list is exit 2 |
+| `model_index` out of range crashes with exit 1 (guard at `gubia:224` is never called) | Use 0 with a stderr warning, as `vault/spec/engine.md` says, without writing it to `state.env`. An empty active list is exit 2. Covers a value that does not fit in 64 bits (`TestFixModelIndexRange` has the case) |
 | `effort set` followed by exit != 0 is overwritten by rotation (reproduced) | After exit != 0, if `effort_level` or `model_index` on disk differ from the values the iteration used, do not rotate and do not touch the streak, so no exit 3 |
 | A failure while preparing an iteration is ignored: a deleted plan gives a header-only prompt and the loop continues | A failure to read the plan, write the prompt or build argv is exit 2, without launching the agent. The stop check still comes first |
 | `effort set` from a subdirectory creates another `state.env` | Use `$GUBIA_ROOT/.gubia/state.env` when `GUBIA_ROOT` is set, else the current directory. `GUBIA_STATE_ENV` still overrides. `run` ignores an inherited `GUBIA_ROOT` |
