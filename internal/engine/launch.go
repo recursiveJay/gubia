@@ -101,12 +101,12 @@ func (l Launch) Start() (agent *Agent, err error) {
 	}
 	// The agent gets the files themselves, so waiting for it does not wait for a
 	// process it leaves behind with them open.
-	stdout, err := os.Create(l.StdoutPath)
+	stdout, err := os.OpenFile(l.StdoutPath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o666)
 	if err != nil {
 		return nil, launchError(argv[0], err)
 	}
 	defer stdout.Close()
-	stderr, err := os.Create(l.StderrPath)
+	stderr, err := os.OpenFile(l.StderrPath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o666)
 	if err != nil {
 		return nil, launchError(argv[0], err)
 	}

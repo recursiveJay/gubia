@@ -335,6 +335,38 @@ func TestLaunchScriptWithoutShebang(t *testing.T) {
 	}
 }
 
+func TestLaunchOpensTheStreamFilesWriteOnly(t *testing.T) {
+	f := newFixture(t)
+	// A fake CLI that fails unless its stdout and stderr are write-only. A
+	// read-write descriptor opens fdinfo with an access-mode nibble of 2; a
+	// write-only one with 1.
+	script := filepath.Join(f.bin, "check-wo")
+	check := `#!/bin/sh
+for fd in 1 2; do
+  flags=$(awk '/^flags:/{print $2}' /proc/self/fdinfo/"$fd")
+  mode=$((flags & 3))
+  [ "$mode" = 1 ] || exit 1
+done
+printf 'write-only'
+`
+	if err := os.WriteFile(script, []byte(check), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	f.launch.Invocation.Argv = []string{"check-wo"}
+
+	agent, err := f.launch.Start()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := agent.cmd.Wait(); err != nil {
+		t.Fatalf("wait: %v; stderr: %s", err, readFile(t, f.launch.StderrPath))
+	}
+
+	if got := readFile(t, f.launch.StdoutPath); got != "write-only" {
+		t.Errorf("stdout = %q, want %q: the streams were not write-only", got, "write-only")
+	}
+}
+
 func TestLaunchTruncatesTheStreamFiles(t *testing.T) {
 	f := newFixture(t)
 	writeFile(t, f.launch.StdoutPath, staleBytes)
