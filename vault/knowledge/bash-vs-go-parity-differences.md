@@ -105,6 +105,12 @@ a digits-only check:
   `filepath.Dir`, so the test would pass on the broken code too.
 - An agent that cannot be executed still leaves its `.out` and `.err`, and ends
   with 126 or 127 in the message (`execError`, `internal/engine/launch.go`).
+- A write that bash redirects and Go only logs hides an exit: `DetectSystemdRun`
+  discarded the write error of its systemd warning, so the Go engine kept
+  running where bash's failing redirection (`gubia:1054`) exits 1 and frees the
+  lock. Propagate the write error: `DetectSystemdRun` returns `(bool, error)`
+  and `setupRun` exits 1 and releases the lock (commit `3855c2f`;
+  `TestRunSetupStderrNotWritable`, `internal/engine/setup_test.go`).
 
 Commits `6e677ee` and `c89088a` hold these fixes, each with its test.
 
