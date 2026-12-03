@@ -178,6 +178,9 @@ func Validate(path string, s State) error {
 	if err := ValidateStartup(path, s); err != nil {
 		return err
 	}
+	if err := checkValue(path, "fallback_list", s.FallbackList); err != nil {
+		return err
+	}
 	return checkValue(path, "loop_max_logs", s.LoopMaxLogs)
 }
 
@@ -206,11 +209,14 @@ func checkValue(path, key, value string) error {
 }
 
 // inDomain reports whether value is in the domain of key, one of effort_level,
-// thinking, model_index and loop_max_logs, and describes that domain.
+// fallback_list, thinking, model_index and loop_max_logs, and describes that
+// domain.
 func inDomain(key, value string) (expected string, ok bool) {
 	switch key {
 	case "effort_level":
 		return "low|medium|high", value == "low" || value == "medium" || value == "high"
+	case "fallback_list":
+		return "default", value == "default"
 	case "thinking":
 		return "true|false", value == "true" || value == "false"
 	case "model_index":

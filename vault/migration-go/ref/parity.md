@@ -80,6 +80,7 @@ Consequences of listed fixes, also accepted:
 | `effort set` from a subdirectory creates another `state.env` | Use `$GUBIA_ROOT/.gubia/state.env` when `GUBIA_ROOT` is set, else the current directory. `GUBIA_STATE_ENV` still overrides. `run` ignores an inherited `GUBIA_ROOT` |
 | An escaped child keeps the lock after the engine exits | The child does not inherit the lock |
 | Non-numeric `loop_max_logs` crashes with exit 1; `0` deletes every log | Integer >= 1, else exit 2 |
+| `fallback_list` is not checked by `run` or `effort set`, only by `config validate`; an empty value prints no name in the exit 3 message (bash prints `?`) | A deliberate difference from bash: `state.Validate` rejects an empty or non-`default` `fallback_list` with exit 2, naming the key and value. `config validate` still reports it via `ConfigProblems` |
 | A state key missing on reload keeps the previous or environment value | Each read starts empty; any of the six keys missing is exit 2 |
 | The agent starts with SIGINT and SIGQUIT ignored (the engine launches it as a background job) | The agent starts with the default SIGINT and SIGQUIT |
 

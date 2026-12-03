@@ -384,6 +384,16 @@ func TestValidateRanges(t *testing.T) {
 			mutate:  func(s State) State { s.ModelIndex = "-1"; return s },
 			wantMsg: "gubia: state.env: invalid value for model_index: -1 (expected: integer >= 0)",
 		},
+		{
+			name:    "empty fallback_list",
+			mutate:  func(s State) State { s.FallbackList = ""; return s },
+			wantMsg: "gubia: state.env: invalid value for fallback_list:  (expected: default)",
+		},
+		{
+			name:    "wrong fallback_list",
+			mutate:  func(s State) State { s.FallbackList = "custom"; return s },
+			wantMsg: "gubia: state.env: invalid value for fallback_list: custom (expected: default)",
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -421,26 +431,21 @@ func TestFixMissingStateKey(t *testing.T) {
 
 // TestParityEmptyStateValue covers parity with the bash engine on a line with an
 // empty value, which is not an absent key: the three keys that bash checks are
-// out of range, and the run does not check fallback_list. An empty
-// loop_max_logs is TestFixLoopMaxLogs, an empty memory_max is
+// out of range. fallback_list is the deliberate difference (ref/parity.md): the
+// run rejects an empty value with exit 2, where bash's run does not check it.
+// An empty loop_max_logs is TestFixLoopMaxLogs, an empty memory_max is
 // TestParityEmptyMemoryMax.
 func TestParityEmptyStateValue(t *testing.T) {
 	testenv.Clear(t)
 	t.Setenv("HOME", t.TempDir())
 	for key, expected := range map[string]string{
 		"effort_level":  "low|medium|high",
-		"fallback_list": "",
+		"fallback_list": "default",
 		"model_index":   "integer >= 0",
 		"thinking":      "true|false",
 	} {
 		t.Run(key, func(t *testing.T) {
 			err := validateWithLine(t, key, key+"=\n")
-			if expected == "" {
-				if err != nil {
-					t.Errorf("Validate: %v, want nil", err)
-				}
-				return
-			}
 			want := "invalid value for " + key + ":  (expected: " + expected + ")"
 			if err == nil || !strings.HasSuffix(err.Error(), "/state.env: "+want) {
 				t.Errorf("Validate() error = %v, want %q", err, want)
