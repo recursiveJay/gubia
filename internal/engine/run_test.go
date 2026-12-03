@@ -107,6 +107,36 @@ func TestIterationStopFile(t *testing.T) {
 	}
 }
 
+// The stop check comes before the state re-read: with a stop file present, a
+// state.env that the re-read would reject is never read again, and the run
+// ends at exit 0 with the stop message, not the re-read's exit 2. The invalid
+// state is only seen by a re-read, so this proves the stop check short-circuits
+// first.
+func TestIterationStopFilePrecedesReread(t *testing.T) {
+	planPath, records := iterationRepo(t, iterationCatalog, "effort_level=sideways\n")
+	if err := os.WriteFile("stop.md", []byte("stop"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	var stderr bytes.Buffer
+	code := Run(RunRequest{PlanPath: planPath, MaxIterations: "3"}, &stderr)
+
+	if code != 0 {
+		t.Errorf("code = %d, want 0", code)
+	}
+	want := "gubia: run: stop file present (" + mustAbs(t, "stop.md") +
+		"): stopping at iteration 1 of 3 without invoking the agent\n"
+	if got := stderr.String(); !strings.HasSuffix(got, want) {
+		t.Errorf("stderr = %q, want it to end with %q", got, want)
+	}
+	if strings.Contains(stderr.String(), "missing key: fallback_list") {
+		t.Errorf("stderr = %q, want the state not re-read", stderr.String())
+	}
+	if entries, _ := os.ReadDir(records); len(entries) != 0 {
+		t.Errorf("the agent was invoked: %v", entries)
+	}
+}
+
 // A corrupt state.env aborts the run with exit 2 and state.Validate's message,
 // without invoking the agent.
 func TestIterationStateInvalid(t *testing.T) {

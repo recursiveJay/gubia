@@ -172,6 +172,52 @@ func TestShippedCatalogLoadsAlone(t *testing.T) {
 	}
 }
 
+// TestShippedSkillsDir pins the skills_dir of the shipped catalog against the
+// real filesystem. medium reaches omp, claude and devin, whose skills_dir
+// spellings all differ; with nothing installed, each reports its gubia and
+// judge skills naming the `~`-expanded path. Once installed, the same catalog
+// validates clean.
+func TestShippedSkillsDir(t *testing.T) {
+	testenv.Clear(t)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+
+	c, err := Load(shippedPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	agents := []struct {
+		name string
+		dir  string
+	}{
+		{"omp", "~/.omp/agent/skills"},
+		{"claude", "~/.claude/skills"},
+		{"devin", "~/.config/devin/skills"},
+	}
+	got := c.ValidateConfig("medium", home)
+	if len(got) != 2*len(agents) {
+		t.Fatalf("ValidateConfig() reported %d problems, want %d: %q", len(got), 2*len(agents), got)
+	}
+	for _, a := range agents {
+		for _, skill := range []string{"gubia", "judge"} {
+			want := "gubia: config validate: skill " + skill +
+				" not installed in the harness for " + a.name +
+				" (expected: " + expandHome(a.dir, home) + "/" + skill + "/SKILL.md)"
+			if !slices.Contains(got, want) {
+				t.Errorf("problems = %q, want %q", got, want)
+			}
+		}
+	}
+
+	for _, a := range agents {
+		installValidateSkills(t, home, a.dir)
+	}
+	if got := c.ValidateConfig("medium", home); len(got) != 0 {
+		t.Errorf("problems = %q, want none", got)
+	}
+}
+
 // Every `@test` case of tests/agent_probe.bats, deleted with the bash engine:
 //   - "agent_probe: transport via stdin, output to stdout and no own env"
 //     is TestProbeInvocation.
