@@ -1,6 +1,6 @@
 ---
 name: bash-vs-go-parity-differences
-description: Where the Go port can diverge from the bash engine (global umask and locale, exported variables and the shell environment, signal dispositions, numbers read as shell arithmetic, empty versus absent values, the state file write), the open differences that stay, and what depends on the bash engine; consult before porting a piece of the engine, chasing a parity mismatch, or removing the bash engine.
+description: Where the Go port can diverge from the bash engine (global umask and locale, exported variables and the shell environment, signal dispositions, numbers read as shell arithmetic, empty versus absent values, the state file write), and the open differences that stay; consult before porting a piece of the engine, or chasing a parity mismatch.
 type: pitfall
 ---
 
@@ -94,7 +94,7 @@ a digits-only check:
 - `state_set` uses `sed -i`, which replaces the file. `state.Write` writes a
   temporary file and renames it: a read-only `state.env` is rewritten, a symlink
   becomes a regular file, and a directory that takes no new file gives exit 4
-  (`ReplaceError`). The exit code table of `ref/parity.md` does not list 4.
+  (`ReplaceError`). The exit code table of `ref/parity.md` lists 4.
 - Do not `filepath.Join` or `filepath.Dir` a path that the user gives when bash
   concatenates it: after a symbolic link, a textual `..` names another file
   (`internal/catalog/validate.go`, `replaceFile` in `internal/state/state.go`,
@@ -114,32 +114,47 @@ a digits-only check:
 
 Commits `6e677ee` and `c89088a` hold these fixes, each with its test.
 
-## Dependents of the bash engine
-
-To find what stops working without `gubia` and `config/agents.sh`, search for
-what is read, not for a file name:
-
-- Go: the `bashparity_test.go` files read `../../gubia` (some also
-  `config/agents.sh`), and `internal/catalog/bashcatalog_test.go` reads
-  `config/agents.sh` (`grep -rnE '\.\./\.\./gubia|agents\.sh' internal cmd`;
-  comments and the "not a catalog" case of `catalog_test.go` also match).
-- `scripts/lint-gubia.sh` runs `shellcheck -x gubia`.
-- The `install-config` recipe of `justfile` links `gubia` and copies
-  `config/agents.sh`.
-- Bats files take `../gubia` as the default of `GUBIA_BIN`
-  (`grep -ln '/\.\./gubia' tests/*.bats`). `tests/isolation_coverage.bats`
-  requires an assignment to keep the environment value, and
-  `tests/engine_under_test.bats` names the script too.
-
 ## Open differences that stay
 
-The list is "Open points" of `vault/migration-go/01-port.md`: `CDPATH`, catalog
-loaded before the lock, some shell variables, shell and tool diagnostics, a
-`model_index` over 64 bits, and signals ignored at the start. None is among the
-fixes in `ref/parity.md`. Check that list before you treat a mismatch as a bug.
+The accepted exceptions are the "Accepted exceptions" table of
+`vault/migration-go/ref/parity.md`, no more and no fewer. The list is no longer
+"Open points" of `01-port.md` (the six entries moved out of there); it is the
+full exception record, which also holds the cases settled in the 2026-12-01
+audit and the consequences of the listed fixes. Check that table before you
+treat a mismatch as a bug.
 
-- `CDPATH`: bash resolves a relative plan directory with `cd`, which honours it,
-  and `internal/plan` ignores it. On a plan-resolution mismatch, check first
-  whether it is exported.
-- `config validate` words an unloadable catalog differently in each engine. That
-  comes from the catalog format.
+- Exported `CDPATH`: bash resolves a relative plan directory with `cd`, which
+  honours it; `internal/plan` ignores it. On a plan-resolution mismatch, check
+  first whether it is exported.
+- Invalid catalog loaded before the lock.
+- Exported `IFS`, `OPTIND`, `SHELLOPTS`, `BASHOPTS`, `PS1`, `model`, `effort`,
+  `rc`, `plan`; no `SHLVL` warning.
+- Diagnostics of the shell and its tools (the wording differs).
+- `model_index` that does not fit in 64 bits (part of the out-of-range fix).
+- Signals ignored at the start, and signals between two iterations.
+- `.out`/`.err` cannot be opened: bash rotates, Go exits 2.
+- NUL byte in a known `state.env` key: bash ignores it, Go exits 2.
+- Broken interpreter first on `PATH`, with or without memory limit: bash uses
+  the next one, Go exits 2.
+- `PATH` unset: bash uses the default `PATH`, Go exits 2.
+- Unreadable catalog: bash exits 1 with the lock created, Go exits 2 with no
+  lock.
+- `HOME` unset: bash aborts when it uses `$HOME`, Go works or exits 2.
+- Second signal during shutdown; signals such as `SIGPWR`, `SIGSTKFLT`,
+  `SIGIO`, `RT40`: bash leaves the agent alive or orphaned, Go cleans up
+  (`RT40` keeps going).
+- Plan directory named `-`: bash `cd -- -` goes to `$OLDPWD` (exit 2 if
+  unset), Go uses `./-`.
+- Special mode bits on `state.env`: bash `sed -i` keeps setgid and sticky, Go
+  leaves the file at 600.
+- Exit 4 of `state.Write`: both exit 4; Go has other text; in the exit code
+  table.
+
+Consequences of listed fixes, also accepted:
+
+- An agent that alternates the level with `effort set` and always fails never
+  exhausts the list in Go: it runs to the iteration limit. bash exits only when
+  the index leaves the new list. The same-level variant alternates m0/m1 and
+  never tries m2. Both accepted until the review of the model rotation.
+- `effort set` exits 2 (bash 0) when `memory_max` is missing or
+  `loop_max_logs=0`.
