@@ -1,6 +1,6 @@
 ---
 name: minimal-fixture-repo-and-engine-test-patterns
-description: "tests/fixtures/repo-minimal/ is the versioned fixture for gubia engine e2e tests (minimal plan + scripted fake CLI), with its usage pattern, the pattern for testing signal escalation on process-group shutdown, the scripted exit-code queue for forcing fallback exhaustion, the direct-bats tier for standalone helper scripts, and tests/fixtures/recording-cli.sh for asserting how an agent CLI was launched."
+description: "tests/fixtures/repo-minimal/ is the versioned fixture for gubia engine e2e tests (minimal plan + scripted fake CLI), with its usage pattern, the pattern for testing signal escalation on process-group shutdown, the scripted exit-code queue for forcing fallback exhaustion, the direct-bats tier for standalone helper scripts, tests/fixtures/recording-cli.sh for asserting how an agent CLI was launched, and the fdinfo access-mode nibble for asserting a stream was opened write-only."
 type: methodology
 ---
 
@@ -243,3 +243,28 @@ reference) asserts its bit itself.
 
 Evidence: `tests/fixtures/recording-cli.sh` (header and comments),
 `tests/recording_fake_cli.bats`.
+
+## Asserting a stream was opened write-only (not read-write)
+
+To pin that the engine opens a file (e.g. an iteration's `.out`/`.err`)
+write-only rather than read-write, assert the access-mode nibble that
+`/proc/self/fdinfo/<fd>` reports: `flags` holds the open flags, and its low
+two bits are the access mode — `1` is `O_WRONLY`, `2` is `O_RDWR`. A fake
+CLI that fails unless the nibble is write-only proves the open mode from
+inside the launched process:
+
+```sh
+#!/bin/sh
+for fd in 1 2; do
+  flags=$(awk '/^flags:/{print $2}' /proc/self/fdinfo/"$fd")
+  mode=$((flags & 3))
+  [ "$mode" = 1 ] || exit 1
+done
+```
+
+Used in `TestLaunchOpensTheStreamFilesWriteOnly`
+(`internal/engine/launch_test.go`), which runs the check over fds 1 and 2
+(`O_RDWR` would leave the nibble at `2` and fail the script). This is the
+descriptor-mode counterpart of `recording-cli.sh` (which records argv/env/
+sigign), and needs no extra fixture: a self-contained `#!/bin/sh` script
+written to the fixture bin dir in the test body suffices.
