@@ -169,12 +169,15 @@ func TestFixEffortSetDuringFailure(t *testing.T) {
 			wantModels: "m0 m2 m0 m1", wantEffort: "low", wantIndex: "2",
 		},
 		{
-			// Rotated, the third failure would come back to the first one. The
-			// streak stays open at 0, so the sixth one exhausts the list.
+			// The index change to 1 leaves the streak open at its first failure,
+			// 0: the failure after it (m1) rotates to 2, and the next one (m2)
+			// rotates back to 0 and exhausts. A reset instead would reopen the
+			// streak at 1, need a sixth iteration, and reach max_iterations (exit
+			// 0, no stop file): only the kept streak yields exit 3 here.
 			name:  "it keeps the streak in progress",
-			index: "0", script: []string{fail, fail, set("model_index", "0") + fail, fail, fail, fail},
+			index: "0", script: []string{fail, fail, set("model_index", "1") + fail, fail, fail},
 			wantCode:   3,
-			wantModels: "m0 m1 m2 m0 m1 m2", wantEffort: "low", wantIndex: "0",
+			wantModels: "m0 m1 m2 m1 m2", wantEffort: "low", wantIndex: "0",
 		},
 	}
 	for _, c := range cases {
