@@ -83,6 +83,18 @@ causes. A Go case of `TestFixPreparationFailure`
 without its behaviour until it also asserted the last line of stderr. Assert
 what names the cause, not only the code.
 
+A seed value can also collapse the two outcomes. A test pins a branch only
+when the fixture state makes the branch's presence and absence produce
+*different* observable output. In `TestFixEffortSetDuringFailure`
+(`internal/engine/fix_test.go`, the case `"it keeps the streak in progress"`)
+the on-disk `model_index` was originally seeded to `0` — the same index that
+opens the streak — so the `changedOnDisk` reset (writes `0`) and a kept streak
+(leaves `0`) both yielded the identical `m0 m1 m2 m0 m1 m2` sequence and exit 3,
+and removing the reset changed nothing. Strengthening it seeded `1`, so the
+reset (writes `0`) and the keep (leaves `1`) diverged. When a seed equals the
+value the branch-under-test would itself write, the test cannot discriminate:
+seed a value outside it.
+
 ### A negated assertion that cannot fail
 
 In bats, a command that starts with `!` fails a test only when it is the last
