@@ -582,6 +582,28 @@ func TestIterationPrunesLogs(t *testing.T) {
 	}
 }
 
+// A failed iteration also prunes: loop_max_logs=1 keeps only the set of the
+// latest failed iteration, the same as after a success. The two failures never
+// exhaust the list of three, so the run reaches max_iterations and both
+// iterations fail (exit 1) yet prune.
+func TestIterationPrunesLogsAfterFailure(t *testing.T) {
+	state := strings.Replace(defaultState(), "loop_max_logs=20", "loop_max_logs=1", 1)
+	planPath, _ := rotationRepo(t, state, []string{"exit 1", "exit 1"})
+
+	var stderr bytes.Buffer
+	code := Run(RunRequest{PlanPath: planPath, MaxIterations: "2"}, &stderr)
+
+	if code != 0 {
+		t.Errorf("code = %d, want 0; stderr = %q", code, stderr.String())
+	}
+	if exists(".gubia/logs/1.prompt") {
+		t.Error("the first log set was not pruned")
+	}
+	if !exists(".gubia/logs/2.prompt") {
+		t.Error("the second (latest) log set is missing")
+	}
+}
+
 // A loop_max_logs with a leading zero is read as a decimal number: 08 keeps the
 // 8 latest log sets.
 func TestIterationLeadingZeroLogLimit(t *testing.T) {

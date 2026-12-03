@@ -151,6 +151,41 @@ func TestShippedAgents(t *testing.T) {
 	}
 }
 
+// TestShippedLowModels pins the low models of the shipped catalog, which
+// TestShippedAgents does not reach: claude-low (haiku) and codex-low
+// (gpt-5.6-luna), resolved through their model entries to the agent's argv.
+func TestShippedLowModels(t *testing.T) {
+	testenv.Clear(t)
+	c, err := Load(shippedPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		name  string
+		agent string
+		model string
+		flag  string
+	}{
+		{"claude-low", "claude", "haiku", "--model"},
+		{"codex-low", "codex", "gpt-5.6-luna", "-m"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			model, ok := c.Models[tc.name]
+			if !ok {
+				t.Fatalf("the shipped catalog does not define the model %s", tc.name)
+			}
+			if model.Agent != tc.agent || model.Model != tc.model {
+				t.Fatalf("model %s = %+v, want agent %s model %s", tc.name, model, tc.agent, tc.model)
+			}
+			invocation := c.Agents[tc.agent].Expand(Values{Model: model.Model, Effort: "low", Thinking: true})
+			if !slices.Contains(invocation.Argv, tc.flag) || !slices.Contains(invocation.Argv, tc.model) {
+				t.Errorf("argv = %q, want it to carry %s %s", invocation.Argv, tc.flag, tc.model)
+			}
+		})
+	}
+}
+
 // TestShippedCatalogLoadsAlone loads a copy of the shipped catalog from a
 // directory that holds nothing but `config/`: it needs no file of the repo.
 func TestShippedCatalogLoadsAlone(t *testing.T) {
