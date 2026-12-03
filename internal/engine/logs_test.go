@@ -57,7 +57,7 @@ func assertEntries(t *testing.T, dir string, want []string) {
 	}
 }
 
-// The limits are those that the bash engine's `(( ))` reads from each value.
+// The limits are the decimal numbers that each value reads as.
 func TestLogsLimit(t *testing.T) {
 	tests := []struct {
 		value string
@@ -66,13 +66,15 @@ func TestLogsLimit(t *testing.T) {
 	}{
 		{value: "1", keep: 1, ok: true},
 		{value: "20", keep: 20, ok: true},
-		{value: "010", keep: 8, ok: true},
-		{value: "0010", keep: 8, ok: true},
-		{value: "08"},
-		{value: "019"},
+		{value: "010", keep: 10, ok: true},
+		{value: "0010", keep: 10, ok: true},
+		{value: "08", keep: 8, ok: true},
+		{value: "019", keep: 19, ok: true},
 		{value: "18446744073709551618", keep: 2, ok: true},
-		// 2^64 in octal, which wraps around to 0.
-		{value: "02000000000000000000000"},
+		// 2^64, which wraps around to 0.
+		{value: "18446744073709551616"},
+		// Leading zeros do not change a number too large for 64 bits.
+		{value: "0018446744073709551618", keep: 2, ok: true},
 	}
 	for _, test := range tests {
 		keep, ok := logLimit(test.value)

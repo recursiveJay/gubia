@@ -96,10 +96,10 @@ send it):
   `max_iterations` that does not fit in 64 bits, a redirection for a
   `state.env` that is missing or unreadable, `grep` for one at the rotation,
   `sed` for a directory of `state.env` that takes no new file, `((` for a
-  `loop_max_logs` that is not an octal number (`08`: both prune nothing), a
-  redirection for a lock file or a stop file that cannot be written, `mkdir` for
-  a log directory that cannot be created, `cat` for a console file that cannot be
-  read, and the report of a job for an agent that a signal kills, also one that
+  `loop_max_logs` that bash reads as an invalid octal number (`08`; the Go
+  engine reads it as decimal and keeps 8 logs), a redirection for a lock file or
+  a stop file that cannot be written, `mkdir` for a log directory that cannot be
+  created, `cat` for a console file that cannot be read, and the report of a job for an agent that a signal kills, also one that
   the engine kills with SIGKILL, which bash does not always print. The Go engine
   ends with the same exit code and prints only the engine message, or its own
   wording. This difference is not among the fixes in `ref/parity.md`.

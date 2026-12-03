@@ -552,9 +552,9 @@ func TestIterationPrunesLogs(t *testing.T) {
 	}
 }
 
-// A loop_max_logs that the bash engine cannot read as a number prunes nothing,
-// and does not stop the run.
-func TestIterationUnreadableLogLimit(t *testing.T) {
+// A loop_max_logs with a leading zero is read as a decimal number: 08 keeps the
+// 8 latest log sets.
+func TestIterationLeadingZeroLogLimit(t *testing.T) {
 	state := strings.Replace(defaultState(), "loop_max_logs=20", "loop_max_logs=08", 1)
 	planPath, _ := iterationRepo(t, iterationCatalog, state)
 	if err := os.MkdirAll(".gubia/logs", 0o700); err != nil {
@@ -570,10 +570,15 @@ func TestIterationUnreadableLogLimit(t *testing.T) {
 	if code != 0 {
 		t.Errorf("code = %d, want 0; stderr = %q", code, stderr.String())
 	}
+	// The sets share a modification time, so which ones go is not the point here.
+	kept := 0
 	for seq := 1; seq <= 10; seq++ {
-		if !exists(fmt.Sprintf(".gubia/logs/%d.prompt", seq)) {
-			t.Errorf("log set %d is missing", seq)
+		if exists(fmt.Sprintf(".gubia/logs/%d.prompt", seq)) {
+			kept++
 		}
+	}
+	if kept != 8 {
+		t.Errorf("%d log sets kept, want 8", kept)
 	}
 }
 

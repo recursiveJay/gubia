@@ -83,8 +83,9 @@ with modes 0755/0644 (fixed in commit `4c26c80`).
 A parser such as `strconv.Atoi` is not what bash does with a number that passed
 a digits-only check:
 
-- A leading zero makes it octal: `08` is out of range for `model_index`, and as
-  `loop_max_logs` it prunes nothing.
+- Bash reads a leading zero as octal (`08` is an error). The Go engine does not
+  copy that: `model_index` and `loop_max_logs` are decimal, so `08` is 8 and
+  `010` is 10.
 - 64-bit overflow wraps around in `loop_max_logs`. An overflowing
   `max_iterations` exits 1.
 

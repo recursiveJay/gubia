@@ -210,7 +210,7 @@ func inDomain(key, value string) (expected string, ok bool) {
 	case "model_index":
 		return "integer >= 0", isNonNegativeInt(value)
 	case "loop_max_logs":
-		return "integer >= 1", isNonNegativeInt(value) && wrappedDecimal(value) >= 1
+		return "integer >= 1", isNonNegativeInt(value) && WrappedDecimal(value) >= 1
 	}
 	panic("state: no domain for key " + key)
 }
@@ -230,9 +230,10 @@ func isNonNegativeInt(value string) bool {
 	return true
 }
 
-// wrappedDecimal reads digits as a decimal number the way the bash engine's
-// `$((10#...))` does: one too large for 64 bits wraps around.
-func wrappedDecimal(digits string) int64 {
+// WrappedDecimal reads digits, a text made of digits, as a decimal number: a
+// leading zero changes nothing ("010" is 10), and one too large for 64 bits
+// wraps around, as in the bash engine's arithmetic.
+func WrappedDecimal(digits string) int64 {
 	var n int64
 	for _, digit := range []byte(digits) {
 		n = n*10 + int64(digit-'0')

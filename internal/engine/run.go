@@ -56,15 +56,11 @@ func exportState(st state.State) {
 }
 
 // modelIndex is the position in a fallback list that digits, a model_index that
-// state.Validate accepts, names. As in the arithmetic of bash, a leading zero
-// makes the number octal. One that is not a number there, such as 08, and one
-// too large for an int give the largest int, which is outside every list.
+// state.Validate accepts, names. It is read as a decimal number ("010" is 10).
+// One that does not fit in an int gives the largest int, which is outside every
+// list: unlike loop_max_logs, it does not wrap around.
 func modelIndex(digits string) int {
-	base := 10
-	if len(digits) > 1 && digits[0] == '0' {
-		base = 8
-	}
-	index, err := strconv.ParseInt(digits, base, strconv.IntSize)
+	index, err := strconv.ParseInt(digits, 10, strconv.IntSize)
 	if err != nil {
 		return math.MaxInt
 	}

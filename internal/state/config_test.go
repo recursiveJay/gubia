@@ -70,8 +70,7 @@ func TestConfigValidateState(t *testing.T) {
 		"model_index":  {"7"},
 		"thinking":     {"false"},
 		"memory_max":   {"0", "1024", "512K", "512M", "2T", "50%", "infinity"},
-		// A leading zero does not make it octal here, and a number too large for
-		// 64 bits wraps around, in this case to a positive one.
+		// A number too large for 64 bits wraps around, in this case to a positive one.
 		"loop_max_logs": {"1", "010", "08", "99999999999999999999"},
 	}
 	for key, values := range valid {

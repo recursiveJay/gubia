@@ -2,6 +2,7 @@ package engine
 
 import (
 	"cmp"
+	"gubia/internal/state"
 	"os"
 	"slices"
 	"strings"
@@ -29,23 +30,11 @@ func inferLogSeq(dir string) int64 {
 }
 
 // logLimit returns how many log sets the value of loop_max_logs keeps, a text
-// made of digits, as the arithmetic of the bash engine's run_prune_logs reads
-// it: a leading zero makes it octal, and a number too large for 64 bits wraps
-// around. ok is false when there is nothing to prune by: a value that is not an
-// octal number, such as "08", or one that wraps around to less than 1.
+// made of digits, read as a decimal number ("08" is 8, "010" is 10). A number
+// too large for 64 bits wraps around. ok is false when there is nothing to
+// prune by: a value that is less than 1, which only a wrap-around gives.
 func logLimit(value string) (keep int, ok bool) {
-	base := int64(10)
-	if strings.HasPrefix(value, "0") {
-		base = 8
-	}
-	var n int64
-	for _, digit := range []byte(value) {
-		d := int64(digit - '0')
-		if d >= base {
-			return 0, false
-		}
-		n = n*base + d
-	}
+	n := state.WrappedDecimal(value)
 	return int(n), n >= 1
 }
 

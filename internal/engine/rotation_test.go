@@ -284,9 +284,9 @@ func TestRotationStateUnwritable(t *testing.T) {
 	}
 }
 
-// TestParityModelIndexOctal covers parity with the bash engine on a model_index
-// with a leading zero, which it reads as an octal number.
-func TestParityModelIndexOctal(t *testing.T) {
+// TestModelIndexDecimal covers a model_index with a leading zero, which is read
+// as a decimal number.
+func TestModelIndexDecimal(t *testing.T) {
 	cases := []struct {
 		digits string
 		want   int
@@ -295,10 +295,11 @@ func TestParityModelIndexOctal(t *testing.T) {
 		{"00", 0},
 		{"2", 2},
 		{"10", 10},
-		{"010", 8},
-		{"0017", 15},
-		{"08", math.MaxInt},
+		{"09", 9},
+		{"010", 10},
+		{"0017", 17},
 		{"99999999999999999999", math.MaxInt},
+		{"0099999999999999999999", math.MaxInt},
 	}
 	for _, c := range cases {
 		if got := modelIndex(c.digits); got != c.want {
@@ -306,7 +307,7 @@ func TestParityModelIndexOctal(t *testing.T) {
 		}
 	}
 
-	t.Run("a run uses and rotates the octal index", func(t *testing.T) {
+	t.Run("a run uses and rotates the index with a leading zero", func(t *testing.T) {
 		content := strings.Replace(defaultState(), "model_index=0", "model_index=02", 1)
 		planPath, models := rotationRepo(t, content, []string{"exit 1", "exit 0"})
 
