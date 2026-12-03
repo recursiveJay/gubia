@@ -176,6 +176,22 @@ This complements the plan-draining `repo-minimal` fixture: that one drains a
 real 3-subtask plan and counts turns; this one scripts exit codes to reach a
 specific sentinel branch deterministically.
 
+## Asserting a per-iteration side effect survives a failed iteration
+
+To prove a per-iteration side effect (log pruning to `loop_max_logs`) also
+runs after a *failed* iteration — not only after a success — script failures
+that do **not** exhaust the fallback list: with three models and two
+consecutive failures the run still reaches `max_iterations` (exit 0) while
+both iterations fail (exit 1) and yet prune. If the failures instead
+exhausted the list, the run would abort at the `fallback-exhausted` sentinel
+(exit 3) before the prune you are trying to observe, and the test would
+assert nothing about pruning. Assert the side effect on the surviving set:
+`loop_max_logs=1` keeps only the set of the latest failed iteration, exactly
+as after a success.
+
+Evidence: `internal/engine/run_test.go`
+`TestIterationPrunesLogsAfterFailure`.
+
 ## Standalone-script tests (a distinct, direct tier)
 
 Phase-0 helper scripts (`skills/gubia/scripts/effort-plan.sh`,
